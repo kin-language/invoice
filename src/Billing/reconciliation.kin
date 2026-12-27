@@ -2,12 +2,14 @@ namespace App\Billing;
 
 function paymentsFor(String $invoice, List<(String, Int | Decimal | Null)> $payments): Result<Decimal, RegexFailure>
 {
-    $reference = Regex::compile('^INV-(?P<number>[0-9]+)$')?;
+    $reference = Regex::compile('\\bINV-(?P<number>[0-9]+)\\b')?;
     $paid = 0.00d;
     foreach ($payments as $entry) {
         readonly ($memo, $payment) = $entry;
-        $hit = $reference->find($memo)?;
-        $matches = match ($hit) {
+        // A second reference makes the allocation ambiguous.
+        $hits = $reference->findAll($memo, limit: 2)?;
+        if ($hits->count() > 1) { continue; }
+        $matches = match ($hits->first()) {
             Some($m) => ($m->named('number') ?? '') == $invoice,
             None => false,
         };

@@ -4,6 +4,6 @@ Start with [bin/invoice.kin](bin/invoice.kin). It builds a two-item invoice, spl
 
 The [billing code](src/Billing) lives in the `App\Billing` namespace. Kin reads the local PSR-4 mapping in `composer.json` directly.
 
-Payment reconciliation uses RE2 to match references such as `INV-007`. On Debian, install `g++`, `binutils` and `libre2-dev` for the native build.
+Payment reconciliation credits a transfer only when its memo contains exactly one invoice reference, such as `INV-007`. Memos with multiple references stay unallocated. On Debian, install `g++`, `binutils` and `libre2-dev` for the native RE2 build.
 
 With `kin` and `blood` on your path, run `./test.sh` to build the native app and compare its output with [expected.txt](expected.txt).

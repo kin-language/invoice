@@ -53,7 +53,8 @@ foreach ($rates as $quote) {
 
 echo "\nPayment reconciliation\n";
 List<(String, Int | Decimal | Null)> $payments = [
-    ('INV-007', 9.660d), ('INV-007', 966), ('INV-007', null),
+    ('Transfer for INV-007', 9.660d), ('INV-007', 966), ('INV-007', null),
+    ('Batch: INV-007, INV-008', 1200),
     ('INV-7', 500), ('INV-007X', 100),
     ('INV-007', 9.6500d), ('INV-007', 965)
 ];
