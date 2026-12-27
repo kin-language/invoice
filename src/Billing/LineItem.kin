@@ -8,6 +8,21 @@ final class LineItem
     #[DefaultValue(1)] public Int $quantity;
     #[DefaultValue(0)] public Int $discountCents;
 
+    // Catalog labels use "SKU: name". Only the first separator belongs to the SKU.
+    public function displayName(): String
+    {
+        $name = $this->name->afterFirst(': ') ?? $this->name;
+        if ($name->isEmpty()) { return $this->name; }
+        return $name;
+    }
+
+    public function withCatalogDiscount(Map<String, Int> $discounts): LineItem
+    {
+        $sku = $this->name->beforeFirst(': ') ?? '';
+        if ($sku->isEmpty()) { return $this; }
+        return $this->with(discountCents: $discounts[$sku] ?? $this->discountCents);
+    }
+
     public function total(): Int
     {
         if ($this->quantity <= 0 || $this->unitCents <= 0) { return 0; }

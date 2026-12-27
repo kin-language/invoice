@@ -14,14 +14,15 @@ use function App\Billing\splitInvoice;
 readonly Map<String, Int> $lineDiscounts = ['PEN' => 30, 'SAMPLE' => 50, 'BULK' => 175, 'BOOK' => 400];
 readonly Map<String, Int> $invoiceDiscounts = ['WELCOME' => 125, 'MEMBER' => 200, 'STUDENT' => 250, 'LOYAL' => 300, 'VIP' => 500];
 
-$book = new LineItem(quantity: 3, name: 'Notebook', unitCents: 1299);
+$book = new LineItem(quantity: 3, name: 'BOOK: Notebook', unitCents: 1299);
 $pen = new LineItem(name: 'Pen', unitCents: 245, quantity: 2);
 $order = new Invoice(items: [$book, $pen]);
-$saleBook = $book->with(discountCents: $lineDiscounts['BOOK'] ?? 0);
-$sale = $order->with(items: [$saleBook, $pen])->updateCoupon(['coupon' => 'WELCOME'], $invoiceDiscounts);
+$saleItems = $order->items->map(fn ($item) => $item->withCatalogDiscount($lineDiscounts));
+$sale = $order->with(items: $saleItems)->updateCoupon(['coupon' => 'WELCOME'], $invoiceDiscounts);
 
 echo $sale->foldLines<String>("Invoice\n", fn ($receipt, $item) {
-    $label = "{$item->name} ({$item->quantity} × {$item->unitCents} less {$item->discountCents})";
+    $name = $item->displayName();
+    $label = "{$name} ({$item->quantity} × {$item->unitCents} less {$item->discountCents})";
     return $receipt . row($label, $item->total());
 });
 echo "Invoice discount \"WELCOME\": -{$sale->discountCents} cents\n";
@@ -86,7 +87,7 @@ echo row('Line cap', $order->with(items: [$book->with(discountCents: 4000), $pen
 echo row('Invoice cap', $sale->with(discountCents: 5000)->total());
 echo row('Empty', (new Invoice())->total());
 echo row('Single pen', (new LineItem('Pen', 245))->total());
-echo row('PEN coupon', (new LineItem('Pen', 245, discountCents: $lineDiscounts['PEN'] ?? 0))->total());
+echo row('PEN coupon', (new LineItem('PEN: Pen', 245))->withCatalogDiscount($lineDiscounts)->total());
 echo row('Zero quantity', (new LineItem('Pen', 245, quantity: 0))->total());
 $shipped = $sale->with(shipping: new LineItem('Delivery', 350));
 echo row('With shipping', $shipped->total());
