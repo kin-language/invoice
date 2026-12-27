@@ -7,6 +7,7 @@ use App\Billing\LineItem;
 use App\Billing\PaymentStatus;
 use function App\Billing\appendIfPresent;
 use function App\Billing\paymentStatus;
+use function App\Billing\receivedAmount;
 use function App\Billing\row;
 use function App\Billing\splitInvoice;
 
@@ -50,15 +51,10 @@ foreach ($rates as $quote) {
 }
 
 echo "\nPayment reconciliation\n";
-// Card payments arrive in integer cents, bank transfers in decimal units.
-List<Int | Decimal> $payments = [9.660d, 966, 9.6500d, 965];
+List<Int | Decimal | Null> $payments = [9.660d, 966, null, 9.6500d, 965];
 $paid = 0.00d;
 foreach ($payments as $payment) {
-    $received = match ($payment) {
-        Int $cents => $cents * 0.01d,
-        Decimal $units => $units,
-    };
-    $paid = $paid + $received;
+    $paid = $paid + receivedAmount($payment);
 }
 $balance = $amount - $paid;
 foreach ([$amount, $balance, $paid - 38.63d, 38.63d - $paid] as $remaining) {

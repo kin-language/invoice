@@ -1,5 +1,13 @@
 namespace App\Billing;
 
+// Pending payments contribute nothing. Cards report cents, transfers report units.
+function receivedAmount(Int | Decimal | Null $payment): Decimal
+{
+    if ($payment == null) { return 0.00d; }
+    if ($payment is Int) { return $payment * 0.01d; }
+    return $payment;
+}
+
 function balanceOf(Decimal $remaining): Balance<Decimal>
 {
     if ($remaining == 0d) { return Balance::Settled; }
