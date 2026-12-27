@@ -1,8 +1,10 @@
 namespace App\Billing;
 
-function planSplit(Int $cents, Int $payers): Result<SplitPlan, SplitFailure>
+function planSplit(Result<SplitRequest, SplitFailure> $request): Result<SplitPlan, SplitFailure>
 {
-    if ($payers < 0) { return Err(SplitFailure::InvalidPayerCount($payers)); }
+    $split = $request?;
+    $cents = $split->cents;
+    $payers = $split->payers;
     return match ($cents->tryDivide($payers)) {
         Ok($share) => Ok(wholeCentPlan($cents, $payers, $share->scale() == 0)),
         Err(ArithmeticFailure::InexactDivision) => Ok(wholeCentPlan($cents, $payers, false)),
@@ -20,9 +22,9 @@ function wholeCentPlan(Int $cents, Int $payers, Bool $equal): SplitPlan
     };
 }
 
-function splitInvoice(Int $cents, Int $payers): String
+function splitInvoice(Result<SplitRequest, SplitFailure> $request): String
 {
-    return match (planSplit($cents, $payers)) {
+    return match (planSplit($request)) {
         Ok(SplitPlan::Equal($count, $share)) => "{$count} payers at {$share} cents each\n" . row('Allocated', $count * $share),
         Ok(SplitPlan::Distributed(baseCents: $base, signedRemainderCents: $extra, payers: $count)) => allocateCents($count, $base, $extra),
         Err(SplitFailure::InvalidPayerCount($count)) => "At least one payer is required; got {$count}.\n",

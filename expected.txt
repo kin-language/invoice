@@ -20,6 +20,7 @@ Allocated: 3862 cents
 At least one payer is required; got 0.
 2 payers at 1931 cents each
 Allocated: 3862 cents
+At least one payer is required; got -1.
 
 Alternative discount quotes
 Before discount: 38.62

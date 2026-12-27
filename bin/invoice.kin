@@ -5,6 +5,7 @@ use App\Billing\Invoice;
 use App\Billing\InvoiceCalculator;
 use App\Billing\LineItem;
 use App\Billing\PaymentStatus;
+use App\Billing\SplitRequest;
 use function App\Billing\appendIfPresent;
 use function App\Billing\paymentStatus;
 use function App\Billing\paymentsFor;
@@ -29,11 +30,20 @@ echo $sale->foldLines<String>("Invoice\n", fn ($receipt, $item) {
 echo "Invoice discount \"WELCOME\": -{$sale->discountCents} cents\n";
 $due = $sale->total();
 echo row('Total due', $due);
-echo "\n" . splitInvoice(cents: $due, payers: 4);
-echo "\nAlternative splits\n";
-echo splitInvoice($due, 3);
-echo splitInvoice($due, 0);
-echo splitInvoice($due, 2);
+?SplitRequest $original = match (SplitRequest::create(cents: $due, payers: 4)) {
+    Ok($split) => $split,
+    Err($failure) => null,
+};
+if ($original == null) {
+    echo "Could not create the initial split.\n";
+} else {
+    echo "\n" . splitInvoice(Ok($original));
+    echo "\nAlternative splits\n";
+    foreach ([3, 0, 2] as $count) {
+        echo splitInvoice($original->with(payers: $count));
+    }
+}
+echo splitInvoice(SplitRequest::create(cents: $due, payers: -1));
 
 $evenCalculator = InvoiceCalculator::forCents(new HalfEven());
 $awayCalculator = InvoiceCalculator::forCents(new HalfAway());

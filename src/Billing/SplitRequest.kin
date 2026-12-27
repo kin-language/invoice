@@ -1,0 +1,15 @@
+namespace App\Billing;
+
+#[Record]
+final class SplitRequest
+{
+    public Int $cents;
+    public Int $payers;
+
+    #[Validate]
+    private static function validate(Int $cents, Int $payers): ?SplitFailure
+    {
+        if ($payers < 1) { return SplitFailure::InvalidPayerCount($payers); }
+        return null;
+    }
+}
