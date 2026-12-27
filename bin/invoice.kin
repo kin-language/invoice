@@ -5,6 +5,7 @@ use App\Billing\Invoice;
 use App\Billing\InvoiceCalculator;
 use App\Billing\LineItem;
 use App\Billing\PaymentStatus;
+use function App\Billing\appendIfPresent;
 use function App\Billing\row;
 use function App\Billing\splitInvoice;
 
@@ -38,10 +39,7 @@ $amount = $due * 0.01d;
 echo "Before discount: {$amount}\n";
 List<DiscountRate> $rates = [];
 foreach ([5, 15, 25] as $requested) {
-    $rates = match (DiscountRate::tryFrom($requested)) {
-        None => $rates,
-        Some($rate) => $rates->append($rate),
-    };
+    $rates = appendIfPresent($rates, DiscountRate::tryFrom($requested));
 }
 foreach ($rates as $quote) {
     $percent = $quote->value;
@@ -80,14 +78,8 @@ foreach (['unpaid', 'SETTLED', 'settled'] as $raw) {
     };
 }
 
-$history = match ($states[$amount]) {
-    None => [],
-    Some($initial) => [$initial],
-};
-$updated = match ($states[$balance]) {
-    None => $history,
-    Some($current) => $history->append(value: $current),
-};
+$history = appendIfPresent<PaymentStatus>([], $states[$amount]);
+$updated = appendIfPresent($history, $states[$balance]);
 $before = $history->count();
 $after = $updated->count();
 echo "Status history: {$before} -> {$after}";

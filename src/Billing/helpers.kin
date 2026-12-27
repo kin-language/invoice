@@ -12,3 +12,11 @@ function row(String $label, Int $cents): String
 {
     return $label . ": {$cents} cents\n";
 }
+
+function appendIfPresent<T: Immutable>(List<T> $items, Option<T> $candidate): List<T>
+{
+    return match ($candidate) {
+        Some($item) => $items->append($item),
+        None => $items,
+    };
+}
