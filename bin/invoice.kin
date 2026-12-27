@@ -21,7 +21,7 @@ $saleItems = $order->items->map(fn ($item) => $item->withCatalogDiscount($lineDi
 $sale = $order->with(items: $saleItems)->updateCoupon(['coupon' => 'WELCOME'], $invoiceDiscounts);
 
 echo $sale->foldLines<String>("Invoice\n", fn ($receipt, $item) {
-    $name = $item->displayName();
+    readonly (_, $name) = $item->catalogParts();
     $label = "{$name} ({$item->quantity} × {$item->unitCents} less {$item->discountCents})";
     return $receipt . row($label, $item->total());
 });
