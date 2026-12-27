@@ -7,7 +7,7 @@ use App\Billing\LineItem;
 use App\Billing\PaymentStatus;
 use function App\Billing\appendIfPresent;
 use function App\Billing\paymentStatus;
-use function App\Billing\receivedAmount;
+use function App\Billing\paymentsFor;
 use function App\Billing\row;
 use function App\Billing\splitInvoice;
 
@@ -52,15 +52,23 @@ foreach ($rates as $quote) {
 }
 
 echo "\nPayment reconciliation\n";
-List<Int | Decimal | Null> $payments = [9.660d, 966, null, 9.6500d, 965];
-$paid = 0.00d;
-foreach ($payments as $payment) {
-    $paid = $paid + receivedAmount($payment);
-}
-$balance = $amount - $paid;
-foreach ([$amount, $balance, $paid - 38.63d, 38.63d - $paid] as $remaining) {
-    $state = paymentStatus($amount, $remaining)->value;
-    echo "Balance {$remaining}: {$state}\n";
+List<(String, Int | Decimal | Null)> $payments = [
+    ('INV-007', 9.660d), ('INV-007', 966), ('INV-007', null),
+    ('INV-7', 500), ('INV-007X', 100),
+    ('INV-007', 9.6500d), ('INV-007', 965)
+];
+?Decimal $paid = match (paymentsFor('007', $payments)) {
+    Ok($sum) => $sum,
+    Err($error) => null,
+};
+if ($paid == null) {
+    echo "Could not check payment references.\n";
+} else {
+    $balance = $amount - $paid;
+    foreach ([$amount, $balance, $paid - 38.63d, 38.63d - $paid] as $remaining) {
+        $state = paymentStatus($amount, $remaining)->value;
+        echo "Balance {$remaining}: {$state}\n";
+    }
 }
 
 foreach (['unpaid', 'SETTLED', 'settled'] as $raw) {
@@ -70,16 +78,18 @@ foreach (['unpaid', 'SETTLED', 'settled'] as $raw) {
     };
 }
 
-$history = [paymentStatus($amount, $amount)];
-$updated = $history->append(paymentStatus($amount, $balance));
-$before = $history->count();
-$after = $updated->count();
-echo "Status history: {$before} -> {$after}";
-echo match ($updated[$before]) {
-    Some(PaymentStatus::Settled) => " (settled)\n",
-    Some($other) => " ({$other->value})\n",
-    None => " (unchanged)\n",
-};
+if ($paid != null) {
+    $history = [paymentStatus($amount, $amount)];
+    $updated = $history->append(paymentStatus($amount, $amount - $paid));
+    $before = $history->count();
+    $after = $updated->count();
+    echo "Status history: {$before} -> {$after}";
+    echo match ($updated[$before]) {
+        Some(PaymentStatus::Settled) => " (settled)\n",
+        Some($other) => " ({$other->value})\n",
+        None => " (unchanged)\n",
+    };
+}
 
 echo "\nOther scenarios\n";
 echo row('Regular', $order->total());
