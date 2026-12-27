@@ -1,0 +1,14 @@
+namespace App\Billing;
+
+final class InvoiceCalculator
+{
+    public function __construct(
+        private readonly InvoiceRounding $rounding,
+        private readonly Int $scale = 2
+    ) {}
+
+    public function total(Decimal $exact): Decimal
+    {
+        return $this->rounding->round(amount: $exact, scale: $this->scale);
+    }
+}

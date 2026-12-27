@@ -1,0 +1,14 @@
+namespace App\Billing;
+
+// Settle in integer cents. Keep percentage quotes exact until final rounding.
+function discounted(Int $amount, Int $discount): Int
+{
+    if ($discount <= 0) { return $amount; }
+    if ($discount >= $amount) { return 0; }
+    return $amount - $discount;
+}
+
+function row(String $label, Int $cents): String
+{
+    return $label . ": {$cents} cents\n";
+}

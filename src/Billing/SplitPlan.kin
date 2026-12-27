@@ -1,0 +1,7 @@
+namespace App\Billing;
+
+enum SplitPlan
+{
+    case Equal(Int $payers, Int $shareCents);
+    case Distributed(Int $payers, Int $baseCents, Int $signedRemainderCents);
+}

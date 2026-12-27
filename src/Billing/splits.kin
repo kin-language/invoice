@@ -1,0 +1,45 @@
+namespace App\Billing;
+
+function planSplit(Int $cents, Int $payers): Result<SplitPlan, SplitFailure>
+{
+    if ($payers < 0) { return Err(SplitFailure::InvalidPayerCount($payers)); }
+    return match ($cents->tryDivide($payers)) {
+        Ok($share) => Ok(wholeCentPlan($cents, $payers, $share->scale() == 0)),
+        Err(ArithmeticFailure::InexactDivision) => Ok(wholeCentPlan($cents, $payers, false)),
+        Err(ArithmeticFailure::DecimalLimitExceeded) => Ok(wholeCentPlan($cents, $payers, false)),
+        Err(ArithmeticFailure::DivisionByZero) => Err(SplitFailure::InvalidPayerCount($payers)),
+    };
+}
+
+function wholeCentPlan(Int $cents, Int $payers, Bool $equal): SplitPlan
+{
+    $base = intdiv($cents, $payers);
+    if ($equal) { return SplitPlan::Equal($payers, $base); }
+    return SplitPlan::Distributed(signedRemainderCents: $cents % $payers, payers: $payers, baseCents: $base);
+}
+
+function splitInvoice(Int $cents, Int $payers): String
+{
+    return match (planSplit($cents, $payers)) {
+        Ok(SplitPlan::Equal($count, $share)) => "{$count} payers at {$share} cents each\n" . row('Allocated', $count * $share),
+        Ok(SplitPlan::Distributed(baseCents: $base, signedRemainderCents: $extra, payers: $count)) => allocateCents($count, $base, $extra),
+        Err(SplitFailure::InvalidPayerCount($count)) => "At least one payer is required; got {$count}.\n",
+    };
+}
+
+function allocateCents(Int $payers, Int $base, Int $remainder): String
+{
+    $allocated = 0;
+    $output = "Split across {$payers} payers\n";
+    foreach (range(1, $payers) as $payer) {
+        $share = $base;
+        if ($payer <= $remainder) {
+            $share = $base + 1;
+        } else if ($payer <= -$remainder) {
+            $share = $base - 1;
+        }
+        $allocated = $allocated + $share;
+        $output = $output . row("Payer {$payer}", $share);
+    }
+    return $output . row('Allocated', $allocated);
+}

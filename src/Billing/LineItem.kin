@@ -1,0 +1,16 @@
+namespace App\Billing;
+
+#[Record]
+final class LineItem
+{
+    public String $name;
+    public Int $unitCents;
+    #[DefaultValue(1)] public Int $quantity;
+    #[DefaultValue(0)] public Int $discountCents;
+
+    public function total(): Int
+    {
+        if ($this->quantity <= 0 || $this->unitCents <= 0) { return 0; }
+        return discounted(discount: $this->discountCents, amount: $this->unitCents * $this->quantity);
+    }
+}

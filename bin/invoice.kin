@@ -1,0 +1,112 @@
+use App\Billing\DiscountRate;
+use App\Billing\HalfAway;
+use App\Billing\HalfEven;
+use App\Billing\Invoice;
+use App\Billing\InvoiceCalculator;
+use App\Billing\LineItem;
+use App\Billing\PaymentStatus;
+use function App\Billing\row;
+use function App\Billing\splitInvoice;
+
+readonly Map<String, Int> $lineDiscounts = ['PEN' => 30, 'SAMPLE' => 50, 'BULK' => 175, 'BOOK' => 400];
+readonly Map<String, Int> $invoiceDiscounts = ['WELCOME' => 125, 'MEMBER' => 200, 'STUDENT' => 250, 'LOYAL' => 300, 'VIP' => 500];
+
+$book = new LineItem(quantity: 3, name: 'Notebook', unitCents: 1299);
+$pen = new LineItem(name: 'Pen', unitCents: 245, quantity: 2);
+$order = new Invoice(items: [$book, $pen]);
+$saleBook = $book->with(discountCents: $lineDiscounts['BOOK'] ?? 0);
+$sale = $order->with(items: [$saleBook, $pen], discountCents: $invoiceDiscounts['WELCOME'] ?? 0);
+
+echo "Invoice\n";
+foreach ($sale->items as $item) {
+    $label = "{$item->name} ({$item->quantity} × {$item->unitCents} less {$item->discountCents})";
+    echo row($label, $item->total());
+}
+echo "Invoice discount \"WELCOME\": -{$sale->discountCents} cents\n";
+$due = $sale->total();
+echo row('Total due', $due);
+echo "\n" . splitInvoice(cents: $due, payers: 4);
+echo "\nAlternative splits\n";
+echo splitInvoice($due, 3);
+echo splitInvoice($due, 0);
+echo splitInvoice($due, 2);
+
+$evenCalculator = new InvoiceCalculator(rounding: new HalfEven());
+$awayCalculator = new InvoiceCalculator(scale: 2, rounding: new HalfAway());
+echo "\nAlternative discount quotes\n";
+$amount = $due * 0.01d;
+echo "Before discount: {$amount}\n";
+List<DiscountRate> $rates = [];
+foreach ([5, 15, 25] as $requested) {
+    $rates = match (DiscountRate::tryFrom($requested)) {
+        None => $rates,
+        Some($rate) => $rates->append($rate),
+    };
+}
+foreach ($rates as $quote) {
+    $percent = $quote->value;
+    $exact = $amount * (100 - $percent) / 100;
+    $even = $evenCalculator->total($exact);
+    $away = $awayCalculator->total($exact);
+    echo "{$percent}% off: exact {$exact}, half-even {$even}, half-away {$away}\n";
+}
+
+echo "\nPayment reconciliation\n";
+$payments = [9.660d, 9.66d, 9.6500d, 9.65d];
+$paid = 0.00d;
+foreach ($payments as $payment) {
+    $paid = $paid + $payment;
+}
+$balance = $amount - $paid;
+$states = [
+    -0.010d => PaymentStatus::Overpaid,
+    0.00d => PaymentStatus::Settled,
+    0.01d => PaymentStatus::Short,
+    10d => PaymentStatus::DepositDue,
+    38.620d => PaymentStatus::Unpaid
+];
+foreach ([$amount, $balance, $paid - 38.63d, 38.63d - $paid] as $remaining) {
+    $state = match ($states[$remaining]) {
+        Some($status) => $status->value,
+        None => 'unmatched',
+    };
+    echo "Balance {$remaining}: {$state}\n";
+}
+
+foreach (['unpaid', 'SETTLED', 'settled'] as $raw) {
+    echo match (PaymentStatus::from(value: $raw)) {
+        Ok($stored) => "Stored status: {$stored->value}\n",
+        Err(EnumLookupFailure::UnknownValue) => "Invalid stored status: {$raw}\n",
+    };
+}
+
+$history = match ($states[$amount]) {
+    None => [],
+    Some($initial) => [$initial],
+};
+$updated = match ($states[$balance]) {
+    None => $history,
+    Some($current) => $history->append(value: $current),
+};
+$before = $history->count();
+$after = $updated->count();
+echo "Status history: {$before} -> {$after}";
+echo match ($updated[$before]) {
+    Some(PaymentStatus::Settled) => " (settled)\n",
+    Some($other) => " ({$other->value})\n",
+    None => " (unchanged)\n",
+};
+
+echo "\nOther scenarios\n";
+echo row('Regular', $order->total());
+echo row('Line cap', $order->with(items: [$book->with(discountCents: 4000), $pen])->total());
+echo row('Invoice cap', $sale->with(discountCents: 5000)->total());
+echo row('Empty', (new Invoice())->total());
+echo row('Single pen', (new LineItem('Pen', 245))->total());
+echo row('PEN coupon', (new LineItem('Pen', 245, discountCents: $lineDiscounts['PEN'] ?? 0))->total());
+echo row('Zero quantity', (new LineItem('Pen', 245, quantity: 0))->total());
+echo row('With shipping', $sale->total(shippingCents: 350));
+echo row('No invoice discount', $sale->total(applyInvoiceDiscount: false));
+echo row('Discount cleared', $sale->with(discountCents: 0)->total());
+echo row('VIP', $order->with(discountCents: $invoiceDiscounts['VIP'] ?? 0)->total());
+echo row('Unknown code', $order->with(discountCents: $invoiceDiscounts['EXPIRED'] ?? 0)->total());

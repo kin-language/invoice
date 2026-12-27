@@ -1,0 +1,10 @@
+namespace App\Billing;
+
+#[Record]
+final class HalfEven implements InvoiceRounding
+{
+    public function round(Decimal $amount, Int $scale = 2): Decimal
+    {
+        return $amount->divide(1, scale: $scale, rounding: RoundingMode::HalfEven);
+    }
+}

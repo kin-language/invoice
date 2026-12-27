@@ -1,0 +1,7 @@
+namespace App\Billing;
+
+enum DiscountRate: Int
+{
+    case Standard = 5;
+    case Seasonal = 25;
+}

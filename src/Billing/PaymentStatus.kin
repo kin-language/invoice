@@ -1,0 +1,10 @@
+namespace App\Billing;
+
+enum PaymentStatus: String
+{
+    case Unpaid = 'unpaid';
+    case Settled = 'settled';
+    case Short = 'short';
+    case Overpaid = 'overpaid';
+    case DepositDue = 'deposit due';
+}
