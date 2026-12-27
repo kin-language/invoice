@@ -10,6 +10,7 @@ use function App\Billing\appendIfPresent;
 use function App\Billing\paymentStatus;
 use function App\Billing\paymentsFor;
 use function App\Billing\previewInvoice;
+use function App\Billing\receivedAmount;
 use function App\Billing\row;
 use function App\Billing\splitInvoice;
 use function App\Billing\statusFields;
@@ -66,13 +67,28 @@ foreach ($rates as $quote) {
     echo "{$percent}% off: exact {$exact}, half-even {$even}, half-away {$away}\n";
 }
 
-echo "\nPayment reconciliation\n";
+echo "\nIncoming payments by memo\n";
 List<(String, Int | Decimal | Null)> $payments = [
     ('Transfer for INV-007', 9.660d), ('INV-007', 966), ('INV-007', null),
     ('Batch: INV-007, INV-008', 1200),
     ('INV-7', 500), ('INV-007X', 100),
     ('INV-007', 9.6500d), ('INV-007', 965)
 ];
+$byMemo = $payments->groupBy(fn ($entry) {
+    readonly ($memo, _) = $entry;
+    return $memo;
+});
+foreach ($byMemo as $memo => $entries) {
+    $amounts = $entries->map(fn ($entry) {
+        readonly (_, $payment) = $entry;
+        if ($payment == null) { return 'pending'; }
+        $value = receivedAmount($payment);
+        return "{$value}";
+    });
+    echo "{$memo}: " . $amounts->join(', ') . "\n";
+}
+
+echo "\nPayment reconciliation\n";
 ?Decimal $paid = match (paymentsFor('007', $payments)) {
     Ok($sum) => $sum,
     Err($error) => null,
