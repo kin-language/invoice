@@ -1,5 +1,11 @@
 namespace App\Billing;
 
+function statusFields(String $row): Result<List<String>, RegexFailure>
+{
+    $separator = Regex::compile('[,;]')?;
+    return $separator->split(subject: $row, maxParts: null);
+}
+
 function paymentsFor(String $invoice, List<(String, Int | Decimal | Null)> $payments): Result<Decimal, RegexFailure>
 {
     $reference = Regex::compile('\\bINV-(?P<number>[0-9]+)\\b')?;

@@ -32,6 +32,7 @@ Balance 0.0000: settled
 Balance -0.0100: overpaid
 Balance 0.0100: short
 Stored status: unpaid
+Missing stored status.
 Invalid stored status: SETTLED
 Stored status: settled
 Status history: 1 -> 2 (settled)

@@ -10,6 +10,7 @@ use function App\Billing\paymentStatus;
 use function App\Billing\paymentsFor;
 use function App\Billing\row;
 use function App\Billing\splitInvoice;
+use function App\Billing\statusFields;
 
 readonly Map<String, Int> $lineDiscounts = ['PEN' => 30, 'SAMPLE' => 50, 'BULK' => 175, 'BOOK' => 400];
 readonly Map<String, Int> $invoiceDiscounts = ['WELCOME' => 125, 'MEMBER' => 200, 'STUDENT' => 250, 'LOYAL' => 300, 'VIP' => 500];
@@ -72,7 +73,16 @@ if ($paid == null) {
     }
 }
 
-foreach (['unpaid', 'SETTLED', 'settled'] as $raw) {
+?List<String> $fields = match (statusFields('unpaid,;SETTLED;settled')) {
+    Ok($values) => $values,
+    Err($error) => null,
+};
+if ($fields == null) { echo "Could not read stored statuses.\n"; }
+foreach ($fields ?? [] as $raw) {
+    if ($raw == '') {
+        echo "Missing stored status.\n";
+        continue;
+    }
     echo match (PaymentStatus::from(value: $raw)) {
         Ok($stored) => "Stored status: {$stored->value}\n",
         Err(EnumLookupFailure::UnknownValue) => "Invalid stored status: {$raw}\n",
