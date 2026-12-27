@@ -14,7 +14,7 @@ use function App\Billing\splitInvoice;
 readonly Map<String, Int> $lineDiscounts = ['PEN' => 30, 'SAMPLE' => 50, 'BULK' => 175, 'BOOK' => 400];
 readonly Map<String, Int> $invoiceDiscounts = ['WELCOME' => 125, 'MEMBER' => 200, 'STUDENT' => 250, 'LOYAL' => 300, 'VIP' => 500];
 
-$book = new LineItem(quantity: 3, name: 'BOOK: Notebook', unitCents: 1299);
+$book = new LineItem(quantity: 3, name: 'BOOK: Notebook | A5 ruled', unitCents: 1299);
 $pen = new LineItem(name: 'Pen', unitCents: 245, quantity: 2);
 $order = new Invoice(items: [$book, $pen]);
 $saleItems = $order->items->map(fn ($item) => $item->withCatalogDiscount($lineDiscounts));
