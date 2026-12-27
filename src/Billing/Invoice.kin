@@ -5,6 +5,7 @@ final class Invoice
 {
     #[DefaultValue([])] public List<LineItem> $items;
     #[DefaultValue(0)] public Int $discountCents;
+    #[DefaultValue(null)] public ?LineItem $shipping;
 
     public function updateCoupon(Map<String, ?String> $changes, Map<String, Int> $discounts): Invoice
     {
@@ -20,12 +21,12 @@ final class Invoice
         return $this->items->reduce($combine, $initial);
     }
 
-    public function total(Bool $applyInvoiceDiscount = true, Int $shippingCents = 0): Int
+    public function total(Bool $applyInvoiceDiscount = true): Int
     {
         $subtotal = $this->foldLines(0, fn ($sum, $item) => $sum + $item->total());
         if ($applyInvoiceDiscount) {
             $subtotal = discounted(amount: $subtotal, discount: $this->discountCents);
         }
-        return $subtotal + $shippingCents;
+        return $subtotal + ($this->shipping?->total() ?? 0);
     }
 }
