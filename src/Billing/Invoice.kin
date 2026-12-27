@@ -21,9 +21,14 @@ final class Invoice
         return $this->items->reduce($combine, $initial);
     }
 
+    private static function addLine(Int $subtotal, LineItem $item): Int
+    {
+        return $subtotal + $item->total();
+    }
+
     public function total(Bool $applyInvoiceDiscount = true): Int
     {
-        $subtotal = $this->foldLines(0, fn ($sum, $item) => $sum + $item->total());
+        $subtotal = $this->foldLines(0, Invoice::addLine(...));
         if ($applyInvoiceDiscount) {
             $subtotal = discounted(amount: $subtotal, discount: $this->discountCents);
         }
