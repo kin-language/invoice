@@ -1,0 +1,8 @@
+namespace App\Billing;
+
+enum Balance<T: Immutable>
+{
+    case Settled;
+    case Outstanding(T $amount);
+    case Credit(T $amount);
+}

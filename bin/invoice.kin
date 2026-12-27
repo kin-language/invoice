@@ -6,6 +6,7 @@ use App\Billing\InvoiceCalculator;
 use App\Billing\LineItem;
 use App\Billing\PaymentStatus;
 use function App\Billing\appendIfPresent;
+use function App\Billing\paymentStatus;
 use function App\Billing\row;
 use function App\Billing\splitInvoice;
 
@@ -55,18 +56,8 @@ foreach ($payments as $payment) {
     $paid = $paid + $payment;
 }
 $balance = $amount - $paid;
-$states = [
-    -0.010d => PaymentStatus::Overpaid,
-    0.00d => PaymentStatus::Settled,
-    0.01d => PaymentStatus::Short,
-    10d => PaymentStatus::DepositDue,
-    38.620d => PaymentStatus::Unpaid
-];
 foreach ([$amount, $balance, $paid - 38.63d, 38.63d - $paid] as $remaining) {
-    $state = match ($states[$remaining]) {
-        Some($status) => $status->value,
-        None => 'unmatched',
-    };
+    $state = paymentStatus($amount, $remaining)->value;
     echo "Balance {$remaining}: {$state}\n";
 }
 
@@ -77,8 +68,8 @@ foreach (['unpaid', 'SETTLED', 'settled'] as $raw) {
     };
 }
 
-$history = appendIfPresent<PaymentStatus>([], $states[$amount]);
-$updated = appendIfPresent($history, $states[$balance]);
+$history = [paymentStatus($amount, $amount)];
+$updated = $history->append(paymentStatus($amount, $balance));
 $before = $history->count();
 $after = $updated->count();
 echo "Status history: {$before} -> {$after}";

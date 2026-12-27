@@ -1,0 +1,23 @@
+namespace App\Billing;
+
+function balanceOf(Decimal $remaining): Balance<Decimal>
+{
+    if ($remaining == 0d) { return Balance::Settled; }
+    if ($remaining < 0d) { return Balance::Credit(-$remaining); }
+    return Balance::Outstanding($remaining);
+}
+
+function paymentStatus(Decimal $total, Decimal $remaining): PaymentStatus
+{
+    return match (balanceOf($remaining)) {
+        Balance::Settled => PaymentStatus::Settled,
+        Balance::Credit($credit) => PaymentStatus::Overpaid,
+        Balance::Outstanding($due) => outstandingStatus($total, $due),
+    };
+}
+
+function outstandingStatus(Decimal $total, Decimal $due): PaymentStatus
+{
+    if ($due == $total) { return PaymentStatus::Unpaid; }
+    return PaymentStatus::Short;
+}
