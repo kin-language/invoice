@@ -46,6 +46,7 @@ PEN coupon: 215 cents
 Zero quantity: 0 cents
 With shipping: 4212 cents
 No invoice discount: 3987 cents
+Discount retained: 3862 cents
 Discount cleared: 3987 cents
 VIP: 3887 cents
 Unknown code: 4387 cents

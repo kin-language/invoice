@@ -6,6 +6,15 @@ final class Invoice
     #[DefaultValue([])] public List<LineItem> $items;
     #[DefaultValue(0)] public Int $discountCents;
 
+    public function updateCoupon(Map<String, ?String> $changes, Map<String, Int> $discounts): Invoice
+    {
+        return match ($changes['coupon']) {
+            None => $this,
+            Some(null) => $this->with(discountCents: 0),
+            Some(String $code) => $this->with(discountCents: $discounts[$code] ?? 0),
+        };
+    }
+
     public function foldLines<T>(T $initial, Callable(T, LineItem): T $combine): T
     {
         return $this->items->reduce($combine, $initial);

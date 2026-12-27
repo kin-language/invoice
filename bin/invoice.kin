@@ -17,7 +17,7 @@ $book = new LineItem(quantity: 3, name: 'Notebook', unitCents: 1299);
 $pen = new LineItem(name: 'Pen', unitCents: 245, quantity: 2);
 $order = new Invoice(items: [$book, $pen]);
 $saleBook = $book->with(discountCents: $lineDiscounts['BOOK'] ?? 0);
-$sale = $order->with(items: [$saleBook, $pen], discountCents: $invoiceDiscounts['WELCOME'] ?? 0);
+$sale = $order->with(items: [$saleBook, $pen])->updateCoupon(['coupon' => 'WELCOME'], $invoiceDiscounts);
 
 echo $sale->foldLines<String>("Invoice\n", fn ($receipt, $item) {
     $label = "{$item->name} ({$item->quantity} × {$item->unitCents} less {$item->discountCents})";
@@ -94,6 +94,7 @@ echo row('PEN coupon', (new LineItem('Pen', 245, discountCents: $lineDiscounts['
 echo row('Zero quantity', (new LineItem('Pen', 245, quantity: 0))->total());
 echo row('With shipping', $sale->total(shippingCents: 350));
 echo row('No invoice discount', $sale->total(applyInvoiceDiscount: false));
-echo row('Discount cleared', $sale->with(discountCents: 0)->total());
-echo row('VIP', $order->with(discountCents: $invoiceDiscounts['VIP'] ?? 0)->total());
-echo row('Unknown code', $order->with(discountCents: $invoiceDiscounts['EXPIRED'] ?? 0)->total());
+echo row('Discount retained', $sale->updateCoupon([], $invoiceDiscounts)->total());
+echo row('Discount cleared', $sale->updateCoupon(['coupon' => null], $invoiceDiscounts)->total());
+echo row('VIP', $order->updateCoupon(['coupon' => 'VIP'], $invoiceDiscounts)->total());
+echo row('Unknown code', $order->updateCoupon(['coupon' => 'EXPIRED'], $invoiceDiscounts)->total());
