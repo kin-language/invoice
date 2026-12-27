@@ -9,6 +9,7 @@ use App\Billing\SplitRequest;
 use function App\Billing\appendIfPresent;
 use function App\Billing\paymentStatus;
 use function App\Billing\paymentsFor;
+use function App\Billing\previewInvoice;
 use function App\Billing\row;
 use function App\Billing\splitInvoice;
 use function App\Billing\statusFields;
@@ -127,3 +128,21 @@ echo row('Discount retained', $sale->updateCoupon([], $invoiceDiscounts)->total(
 echo row('Discount cleared', $sale->updateCoupon(['coupon' => null], $invoiceDiscounts)->total());
 echo row('VIP', $order->updateCoupon(['coupon' => 'VIP'], $invoiceDiscounts)->total());
 echo row('Unknown code', $order->updateCoupon(['coupon' => 'EXPIRED'], $invoiceDiscounts)->total());
+
+echo "\nJSON import\n";
+foreach ([
+    '{"discountCents":25,"items":[{"name":"Pen","unitCents":245}]}',
+    '{"items":[{"name":"Pen","unitCents":"245"}]}',
+    '{"items":[{"name":"Pen"}]}',
+    '{"shipping":{"name":"Delivery","unitCents":350,"qty":1}}',
+    '{"discountCents":25,"discountCents":50}'
+] as $text) {
+    echo match (previewInvoice($text)) {
+        Ok($preview) => $preview,
+        Err(JsonFailure::WrongType($path)) => "Wrong type at {$path}\n",
+        Err(JsonFailure::MissingField($path)) => "Missing field at {$path}\n",
+        Err(JsonFailure::UnknownField($path)) => "Unknown field at {$path}\n",
+        Err(JsonFailure::DuplicateKey($path)) => "Duplicate key at {$path}\n",
+        Err($error) => "Invalid invoice JSON.\n",
+    };
+}

@@ -52,3 +52,11 @@ Discount retained: 3862 cents
 Discount cleared: 3987 cents
 VIP: 3887 cents
 Unknown code: 4387 cents
+
+JSON import
+{"items":[{"name":"Pen","unitCents":245,"quantity":1,"discountCents":0}],"discountCents":25,"shipping":null}
+Imported total: 220 cents
+Wrong type at /items/0/unitCents
+Missing field at /items/0/unitCents
+Unknown field at /shipping/qty
+Duplicate key at /discountCents

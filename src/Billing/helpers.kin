@@ -13,6 +13,13 @@ function row(String $label, Int $cents): String
     return $label . ": {$cents} cents\n";
 }
 
+function previewInvoice(String $text): Result<String, JsonFailure>
+{
+    $invoice = Json::decode<Invoice>($text)?;
+    $json = Json::encode($invoice)?;
+    return Ok("{$json}\n" . row('Imported total', $invoice->total()));
+}
+
 function appendIfPresent<T: Immutable>(List<T> $items, Option<T> $candidate): List<T>
 {
     return match ($candidate) {
