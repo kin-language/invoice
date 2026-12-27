@@ -14,8 +14,10 @@ function planSplit(Int $cents, Int $payers): Result<SplitPlan, SplitFailure>
 function wholeCentPlan(Int $cents, Int $payers, Bool $equal): SplitPlan
 {
     $base = intdiv($cents, $payers);
-    if ($equal) { return SplitPlan::Equal($payers, $base); }
-    return SplitPlan::Distributed(signedRemainderCents: $cents % $payers, payers: $payers, baseCents: $base);
+    return match ($equal) {
+        true => SplitPlan::Equal($payers, $base),
+        false => SplitPlan::Distributed(signedRemainderCents: $cents % $payers, payers: $payers, baseCents: $base),
+    };
 }
 
 function splitInvoice(Int $cents, Int $payers): String

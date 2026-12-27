@@ -35,8 +35,8 @@ echo splitInvoice($due, 3);
 echo splitInvoice($due, 0);
 echo splitInvoice($due, 2);
 
-$evenCalculator = new InvoiceCalculator(rounding: new HalfEven());
-$awayCalculator = new InvoiceCalculator(scale: 2, rounding: new HalfAway());
+$evenCalculator = InvoiceCalculator::forCents(new HalfEven());
+$awayCalculator = InvoiceCalculator::forCents(new HalfAway());
 echo "\nAlternative discount quotes\n";
 $amount = $due * 0.01d;
 echo "Before discount: {$amount}\n";

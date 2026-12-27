@@ -2,10 +2,15 @@ namespace App\Billing;
 
 final class InvoiceCalculator<T>
 {
-    public function __construct(
+    private function __construct(
         private readonly InvoiceRounding<T> $rounding,
-        private readonly Int $scale = 2
+        private readonly Int $scale
     ) {}
+
+    public static function forCents<U>(InvoiceRounding<U> $rounding): InvoiceCalculator<U>
+    {
+        return new InvoiceCalculator(rounding: $rounding, scale: 2);
+    }
 
     public function total(T $exact): T
     {
