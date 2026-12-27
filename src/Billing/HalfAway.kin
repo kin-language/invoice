@@ -1,7 +1,7 @@
 namespace App\Billing;
 
 #[Record]
-final class HalfAway implements InvoiceRounding
+final class HalfAway implements InvoiceRounding<Decimal>
 {
     public function round(Decimal $amount, Int $scale = 2): Decimal
     {

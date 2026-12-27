@@ -1,6 +1,6 @@
 namespace App\Billing;
 
-interface InvoiceRounding
+interface InvoiceRounding<T>
 {
-    public function round(Decimal $amount, Int $scale = 2): Decimal;
+    public function round(T $amount, Int $scale = 2): T;
 }
