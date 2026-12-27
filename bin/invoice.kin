@@ -50,10 +50,15 @@ foreach ($rates as $quote) {
 }
 
 echo "\nPayment reconciliation\n";
-$payments = [9.660d, 9.66d, 9.6500d, 9.65d];
+// Card payments arrive in integer cents, bank transfers in decimal units.
+List<Int | Decimal> $payments = [9.660d, 966, 9.6500d, 965];
 $paid = 0.00d;
 foreach ($payments as $payment) {
-    $paid = $paid + $payment;
+    $received = match ($payment) {
+        Int $cents => $cents * 0.01d,
+        Decimal $units => $units,
+    };
+    $paid = $paid + $received;
 }
 $balance = $amount - $paid;
 foreach ([$amount, $balance, $paid - 38.63d, 38.63d - $paid] as $remaining) {
