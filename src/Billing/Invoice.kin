@@ -27,6 +27,12 @@ final class Invoice
         return $subtotal + $item->total();
     }
 
+    public function lineSubtotals(): (Int, Int)
+    {
+        readonly ($discounted, $fullPrice) = $this->items->partition(fn ($item) => $item->discountCents > 0);
+        return ($discounted->reduce(Invoice::addLine(...), 0), $fullPrice->reduce(Invoice::addLine(...), 0));
+    }
+
     public function total(Bool $applyInvoiceDiscount = true): Int
     {
         $subtotal = $this->foldLines(0, Invoice::addLine(...));

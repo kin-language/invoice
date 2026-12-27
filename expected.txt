@@ -1,6 +1,8 @@
 Invoice
 Notebook (3 × 1299 less 400): 3497 cents
 Pen (2 × 245 less 0): 490 cents
+Discounted lines: 3497 cents
+Full-price lines: 490 cents
 Invoice discount "WELCOME": -125 cents
 Total due: 3862 cents
 

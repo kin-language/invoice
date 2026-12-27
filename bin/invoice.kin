@@ -28,6 +28,9 @@ echo $sale->foldLines<String>("Invoice\n", fn ($receipt, $item) {
     $label = "{$name} ({$item->quantity} × {$item->unitCents} less {$item->discountCents})";
     return $receipt . row($label, $item->total());
 });
+readonly ($discounted, $fullPrice) = $sale->lineSubtotals();
+echo row('Discounted lines', $discounted);
+echo row('Full-price lines', $fullPrice);
 echo "Invoice discount \"WELCOME\": -{$sale->discountCents} cents\n";
 $due = $sale->total();
 echo row('Total due', $due);
