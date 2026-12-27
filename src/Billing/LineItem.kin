@@ -11,13 +11,8 @@ final class LineItem
     // Return the SKU and receipt name, excluding any description after " | ".
     public function catalogParts(): (String, String)
     {
-        $label = $this->name;
-        $title = match ($label->codePointIndexOf(needle: ' | ')) {
-            Some($end) => $label->sliceCodePoints(start: 0, end: $end) ?? $label,
-            None => $label,
-        };
-        $sku = $title->beforeFirst(': ') ?? '';
-        $name = $title->afterFirst(': ') ?? $title;
+        $title = $this->name->beforeFirst(' | ') ?? $this->name;
+        readonly ($sku, $name) = $title->splitFirst(': ') ?? ('', $title);
         if ($name->isEmpty()) { return ($sku, $title); }
         return ($sku, $name);
     }
