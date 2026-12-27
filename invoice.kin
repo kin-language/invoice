@@ -1,0 +1,249 @@
+// Settle in integer cents. Keep percentage quotes exact until final rounding.
+function discounted(Int $amount, Int $discount): Int
+{
+    if ($discount <= 0) { return $amount; }
+    if ($discount >= $amount) { return 0; }
+    return $amount - $discount;
+}
+
+#[Record]
+final class LineItem
+{
+    public String $name;
+    public Int $unitCents;
+    #[DefaultValue(1)] public Int $quantity;
+    #[DefaultValue(0)] public Int $discountCents;
+
+    public function total(): Int
+    {
+        if ($this->quantity <= 0 || $this->unitCents <= 0) { return 0; }
+        return discounted(discount: $this->discountCents, amount: $this->unitCents * $this->quantity);
+    }
+}
+
+#[Record]
+final class Invoice
+{
+    #[DefaultValue([])] public List<LineItem> $items;
+    #[DefaultValue(0)] public Int $discountCents;
+
+    public function total(Bool $applyInvoiceDiscount = true, Int $shippingCents = 0): Int
+    {
+        $subtotal = 0;
+        foreach ($this->items as $item) {
+            $subtotal = $subtotal + $item->total();
+        }
+        if ($applyInvoiceDiscount) {
+            $subtotal = discounted(amount: $subtotal, discount: $this->discountCents);
+        }
+        return $subtotal + $shippingCents;
+    }
+}
+
+readonly Map<String, Int> $lineDiscounts = ['PEN' => 30, 'SAMPLE' => 50, 'BULK' => 175, 'BOOK' => 400];
+readonly Map<String, Int> $invoiceDiscounts = ['WELCOME' => 125, 'MEMBER' => 200, 'STUDENT' => 250, 'LOYAL' => 300, 'VIP' => 500];
+
+$book = new LineItem(quantity: 3, name: 'Notebook', unitCents: 1299);
+$pen = new LineItem(name: 'Pen', unitCents: 245, quantity: 2);
+$order = new Invoice(items: [$book, $pen]);
+$saleBook = $book->with(discountCents: $lineDiscounts['BOOK'] ?? 0);
+$sale = $order->with(items: [$saleBook, $pen], discountCents: $invoiceDiscounts['WELCOME'] ?? 0);
+
+function row(String $label, Int $cents): String
+{
+    return $label . ": {$cents} cents\n";
+}
+
+enum SplitPlan
+{
+    case Equal(Int $payers, Int $shareCents);
+    case Distributed(Int $payers, Int $baseCents, Int $signedRemainderCents);
+}
+
+enum SplitFailure
+{
+    case InvalidPayerCount(Int $count);
+}
+
+function planSplit(Int $cents, Int $payers): Result<SplitPlan, SplitFailure>
+{
+    if ($payers < 0) { return Err(SplitFailure::InvalidPayerCount($payers)); }
+    return match ($cents->tryDivide($payers)) {
+        Ok($share) => Ok(wholeCentPlan($cents, $payers, $share->scale() == 0)),
+        Err(ArithmeticFailure::InexactDivision) => Ok(wholeCentPlan($cents, $payers, false)),
+        Err(ArithmeticFailure::DecimalLimitExceeded) => Ok(wholeCentPlan($cents, $payers, false)),
+        Err(ArithmeticFailure::DivisionByZero) => Err(SplitFailure::InvalidPayerCount($payers)),
+    };
+}
+
+function wholeCentPlan(Int $cents, Int $payers, Bool $equal): SplitPlan
+{
+    $base = intdiv($cents, $payers);
+    if ($equal) { return SplitPlan::Equal($payers, $base); }
+    return SplitPlan::Distributed(signedRemainderCents: $cents % $payers, payers: $payers, baseCents: $base);
+}
+
+function splitInvoice(Int $cents, Int $payers): String
+{
+    return match (planSplit($cents, $payers)) {
+        Ok(SplitPlan::Equal($count, $share)) => "{$count} payers at {$share} cents each\n" . row('Allocated', $count * $share),
+        Ok(SplitPlan::Distributed(baseCents: $base, signedRemainderCents: $extra, payers: $count)) => allocateCents($count, $base, $extra),
+        Err(SplitFailure::InvalidPayerCount($count)) => "At least one payer is required; got {$count}.\n",
+    };
+}
+
+function allocateCents(Int $payers, Int $base, Int $remainder): String
+{
+    $allocated = 0;
+    $output = "Split across {$payers} payers\n";
+    foreach (range(1, $payers) as $payer) {
+        $share = $base;
+        if ($payer <= $remainder) {
+            $share = $base + 1;
+        } else if ($payer <= -$remainder) {
+            $share = $base - 1;
+        }
+        $allocated = $allocated + $share;
+        $output = $output . row("Payer {$payer}", $share);
+    }
+    return $output . row('Allocated', $allocated);
+}
+
+echo "Invoice\n";
+foreach ($sale->items as $item) {
+    $label = "{$item->name} ({$item->quantity} × {$item->unitCents} less {$item->discountCents})";
+    echo row($label, $item->total());
+}
+echo "Invoice discount \"WELCOME\": -{$sale->discountCents} cents\n";
+$due = $sale->total();
+echo row('Total due', $due);
+echo "\n" . splitInvoice(cents: $due, payers: 4);
+echo "\nAlternative splits\n";
+echo splitInvoice($due, 3);
+echo splitInvoice($due, 0);
+echo splitInvoice($due, 2);
+
+enum DiscountRate: Int
+{
+    case Standard = 5;
+    case Seasonal = 25;
+}
+
+interface InvoiceRounding
+{
+    public function round(Decimal $amount, Int $scale = 2): Decimal;
+}
+
+#[Record]
+final class HalfEven implements InvoiceRounding
+{
+    public function round(Decimal $amount, Int $scale = 2): Decimal
+    {
+        return $amount->divide(1, scale: $scale, rounding: RoundingMode::HalfEven);
+    }
+}
+
+#[Record]
+final class HalfAway implements InvoiceRounding
+{
+    public function round(Decimal $amount, Int $scale = 2): Decimal
+    {
+        return $amount->divide(1, scale: $scale, rounding: RoundingMode::HalfAwayFromZero);
+    }
+}
+
+final class InvoiceCalculator
+{
+    public function __construct(
+        private readonly InvoiceRounding $rounding,
+        private readonly Int $scale = 2
+    ) {}
+
+    public function total(Decimal $exact): Decimal
+    {
+        return $this->rounding->round(amount: $exact, scale: $this->scale);
+    }
+}
+
+$evenCalculator = new InvoiceCalculator(rounding: new HalfEven());
+$awayCalculator = new InvoiceCalculator(scale: 2, rounding: new HalfAway());
+echo "\nAlternative discount quotes\n";
+$amount = $due * 0.01d;
+echo "Before discount: {$amount}\n";
+List<DiscountRate> $rates = [];
+foreach ([5, 15, 25] as $requested) {
+    $rates = match (DiscountRate::tryFrom($requested)) {
+        None => $rates,
+        Some($rate) => $rates->append($rate),
+    };
+}
+foreach ($rates as $quote) {
+    $percent = $quote->value;
+    $exact = $amount * (100 - $percent) / 100;
+    $even = $evenCalculator->total($exact);
+    $away = $awayCalculator->total($exact);
+    echo "{$percent}% off: exact {$exact}, half-even {$even}, half-away {$away}\n";
+}
+
+enum PaymentStatus: String
+{
+    case Unpaid = 'unpaid';
+    case Settled = 'settled';
+    case Short = 'short';
+    case Overpaid = 'overpaid';
+    case DepositDue = 'deposit due';
+}
+
+echo "\nPayment reconciliation\n";
+$payments = [9.660d, 9.66d, 9.6500d, 9.65d];
+$paid = 0.00d;
+foreach ($payments as $payment) {
+    $paid = $paid + $payment;
+}
+$balance = $amount - $paid;
+$states = [-0.010d => PaymentStatus::Overpaid, 0.00d => PaymentStatus::Settled, 0.01d => PaymentStatus::Short, 10d => PaymentStatus::DepositDue, 38.620d => PaymentStatus::Unpaid];
+foreach ([$amount, $balance, $paid - 38.63d, 38.63d - $paid] as $remaining) {
+    $state = match ($states[$remaining]) {
+        Some($status) => $status->value,
+        None => 'unmatched',
+    };
+    echo "Balance {$remaining}: {$state}\n";
+}
+
+foreach (['unpaid', 'SETTLED', 'settled'] as $raw) {
+    echo match (PaymentStatus::from(value: $raw)) {
+        Ok($stored) => "Stored status: {$stored->value}\n",
+        Err(EnumLookupFailure::UnknownValue) => "Invalid stored status: {$raw}\n",
+    };
+}
+
+$history = match ($states[$amount]) {
+    None => [],
+    Some($initial) => [$initial],
+};
+$updated = match ($states[$balance]) {
+    None => $history,
+    Some($current) => $history->append(value: $current),
+};
+$before = $history->count();
+$after = $updated->count();
+echo "Status history: {$before} -> {$after}";
+echo match ($updated[$before]) {
+    Some(PaymentStatus::Settled) => " (settled)\n",
+    Some($other) => " ({$other->value})\n",
+    None => " (unchanged)\n",
+};
+
+echo "\nOther scenarios\n";
+echo row('Regular', $order->total());
+echo row('Line cap', $order->with(items: [$book->with(discountCents: 4000), $pen])->total());
+echo row('Invoice cap', $sale->with(discountCents: 5000)->total());
+echo row('Empty', (new Invoice())->total());
+echo row('Single pen', (new LineItem('Pen', 245))->total());
+echo row('PEN coupon', (new LineItem('Pen', 245, discountCents: $lineDiscounts['PEN'] ?? 0))->total());
+echo row('Zero quantity', (new LineItem('Pen', 245, quantity: 0))->total());
+echo row('With shipping', $sale->total(shippingCents: 350));
+echo row('No invoice discount', $sale->total(applyInvoiceDiscount: false));
+echo row('Discount cleared', $sale->with(discountCents: 0)->total());
+echo row('VIP', $order->with(discountCents: $invoiceDiscounts['VIP'] ?? 0)->total());
+echo row('Unknown code', $order->with(discountCents: $invoiceDiscounts['EXPIRED'] ?? 0)->total());

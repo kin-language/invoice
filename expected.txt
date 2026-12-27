@@ -1,0 +1,51 @@
+Invoice
+Notebook (3 × 1299 less 400): 3497 cents
+Pen (2 × 245 less 0): 490 cents
+Invoice discount "WELCOME": -125 cents
+Total due: 3862 cents
+
+Split across 4 payers
+Payer 1: 966 cents
+Payer 2: 966 cents
+Payer 3: 965 cents
+Payer 4: 965 cents
+Allocated: 3862 cents
+
+Alternative splits
+Split across 3 payers
+Payer 1: 1288 cents
+Payer 2: 1287 cents
+Payer 3: 1287 cents
+Allocated: 3862 cents
+At least one payer is required; got 0.
+2 payers at 1931 cents each
+Allocated: 3862 cents
+
+Alternative discount quotes
+Before discount: 38.62
+5% off: exact 36.689, half-even 36.69, half-away 36.69
+25% off: exact 28.965, half-even 28.96, half-away 28.97
+
+Payment reconciliation
+Balance 38.62: unpaid
+Balance 0.0000: settled
+Balance -0.0100: overpaid
+Balance 0.0100: short
+Stored status: unpaid
+Invalid stored status: SETTLED
+Stored status: settled
+Status history: 1 -> 2 (settled)
+
+Other scenarios
+Regular: 4387 cents
+Line cap: 490 cents
+Invoice cap: 0 cents
+Empty: 0 cents
+Single pen: 245 cents
+PEN coupon: 215 cents
+Zero quantity: 0 cents
+With shipping: 4212 cents
+No invoice discount: 3987 cents
+Discount cleared: 3987 cents
+VIP: 3887 cents
+Unknown code: 4387 cents
