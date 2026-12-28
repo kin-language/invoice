@@ -1,0 +1,20 @@
+use Kin\Binary\Bytes;
+use Kin\Cli\ExitStatus;
+use Kin\Crypto\Cipher;
+use Kin\IO\Stdin;
+use Kin\IO\Stdout;
+
+// Allow 32 bytes of KIN1 overhead beyond the 1 MiB receipt limit.
+#[Effects(Effect::StdinBytes, Effect::Decrypt, Effect::StdoutBytes)]
+?Bytes $receipt = match (Stdin::readBytes(maxBytes: 1048608)) {
+    Ok($envelope) => match (Cipher::decrypt('RECEIPT_KEY', $envelope, context: 'demo:INV-007:receipt')) {
+        Ok($data) => $data,
+        Err($failure) => null,
+    },
+    Err($failure) => null,
+};
+if ($receipt == null || $receipt->isEmpty()) { return ExitStatus::Failure; }
+return match (Stdout::writeBytes($receipt)) {
+    Ok($count) => ExitStatus::Success,
+    Err($failure) => ExitStatus::Failure,
+};

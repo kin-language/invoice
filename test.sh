@@ -125,6 +125,8 @@ test -s build/denied.txt
 "${KIN:-kin}" build bin/receipt-sha256.kin
 "${KIN:-kin}" build bin/enroll-reviewer.kin
 "${KIN:-kin}" build bin/check-reviewer.kin
+"${KIN:-kin}" build bin/encrypt-receipt.kin
+"${KIN:-kin}" build bin/decrypt-receipt.kin
 out=$(mktemp -d build/export.XXXXXX)
 trap 'rm -rf "$out"' EXIT
 printf '%s' 'demo-reviewer' | ./build/enroll-reviewer --allow-stdin-password \
@@ -145,6 +147,21 @@ test ! -s "$out/stdout"
 test ! -s "$out/error"
 
 printf '\000\377\200\r\n' > "$out/scan"
+(
+    key=$(openssl rand -base64 32)
+    RECEIPT_KEY="$key" ./build/encrypt-receipt --allow-stdin-bytes --allow-stdout-bytes \
+        --allow-encrypt=RECEIPT_KEY < "$out/scan" > "$out/envelope"
+    RECEIPT_KEY="$key" ./build/decrypt-receipt --allow-stdin-bytes --allow-stdout-bytes \
+        --allow-decrypt=RECEIPT_KEY < "$out/envelope" > "$out/plain"
+    cmp "$out/scan" "$out/plain"
+    status=0
+    RECEIPT_KEY="$(openssl rand -base64 32)" ./build/decrypt-receipt --allow-stdin-bytes --allow-stdout-bytes \
+        --allow-decrypt=RECEIPT_KEY < "$out/envelope" > "$out/stdout" 2> "$out/error" || status=$?
+    test "$status" -eq 1
+    test ! -s "$out/stdout"
+    test ! -s "$out/error"
+)
+
 receipt="--allow-create-bytes=receipt=$out/receipt"
 ./build/save-receipt --allow-stdin-bytes "$receipt" < "$out/scan" > "$out/stdout" 2> "$out/error"
 test ! -s "$out/stdout"

@@ -2,7 +2,7 @@
 
 Start with [bin/invoice.kin](bin/invoice.kin). It builds a two-item invoice, splits 3,862 cents among payers and compares two rounding policies on the same discount quote.
 
-With `kin` and `blood` on your path, run `./test.sh` to build the commands, check the demo against [expected.txt](expected.txt) and test imports and exports. On Debian, install `g++`, `binutils` and `libre2-dev` for the native RE2 build.
+With `kin` and `blood` on your path, run `./test.sh` to build the commands, check the demo against [expected.txt](expected.txt) and test imports and exports. On Debian, install `g++`, `binutils` and `libre2-dev` for the native RE2 build and `openssl` for disposable test keys.
 
 ## Try a reviewer password check
 
@@ -32,6 +32,25 @@ kin build bin/save-receipt.kin
 ```
 
 Use a trusted directory. The command saves 1 byte through 1 MiB exactly as received, without checking the file format. It creates the file atomically and never overwrites an existing receipt. Success is silent. Empty or oversized input and file errors exit 1. Missing or incorrect grants exit 2. Text grants cannot substitute for the two binary grants.
+
+## Encrypt a synthetic receipt
+
+Both commands use the fixed context `demo:INV-007:receipt`. The reader knows which tenant, invoice and field to expect independently of the envelope. A different context or key fails with status 1 and no plaintext. This binding does not prevent replay of an older receipt for the same invoice.
+
+```bash
+kin build bin/encrypt-receipt.kin
+kin build bin/decrypt-receipt.kin
+(
+    set -euo pipefail
+    key=$(openssl rand -base64 32)
+    printf 'Sample receipt\n' |
+        RECEIPT_KEY="$key" ./build/encrypt-receipt --allow-stdin-bytes --allow-stdout-bytes --allow-encrypt=RECEIPT_KEY |
+        RECEIPT_KEY="$key" ./build/decrypt-receipt --allow-stdin-bytes --allow-stdout-bytes --allow-decrypt=RECEIPT_KEY |
+        cmp - <(printf 'Sample receipt\n')
+)
+```
+
+Run this example in Bash. A successful comparison is silent. The subshell discards the one-time key on exit. Use synthetic data only. Both commands require redirected binary output, and neither has permission to perform the other operation.
 
 ## Check a saved receipt
 
