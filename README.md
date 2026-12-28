@@ -21,7 +21,9 @@ In a second terminal, send two 245-cent pens with a 25-cent discount. Expect `46
 curl --noproxy '*' --json '{"items":[{"name":"Pen","unitCents":245,"quantity":2}],"discountCents":25}' http://127.0.0.1:8080/total
 ```
 
-`POST /total` accepts up to 1 MiB of UTF-8 invoice JSON. Invalid invoices return 400, unknown paths return 404, other methods on `/total` return 405, and oversized bodies return 413. Press Ctrl-C in the first terminal to stop the listener.
+`POST /total` accepts up to 1 MiB of UTF-8 invoice JSON. Oversized bodies return 413. Press Ctrl-C in the first terminal to stop the listener.
+
+Kin’s `Router` matches the path before the method. An unknown path returns 404. `GET /total` returns 405 with `Allow: POST`. Only a matched route runs the `NoStore` middleware, which adds `Cache-Control: no-store` to both successful totals and 400 responses for invalid invoices.
 
 ## Inspect an optional HTTPS link check
 
