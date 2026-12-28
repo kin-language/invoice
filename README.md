@@ -4,6 +4,26 @@ Start with [bin/invoice.kin](bin/invoice.kin). It builds a two-item invoice, spl
 
 With `kin` and `blood` on your path, run `./test.sh` to build the commands, check the demo against [expected.txt](expected.txt) and test imports and exports. On Debian, install `g++`, `binutils` and `libre2-dev` for the native RE2 build.
 
+## Try a reviewer password check
+
+This standalone Argon2id example uses a disposable synthetic password. It does not restrict access to any invoice command or approve an invoice.
+
+```sh
+kin build bin/enroll-reviewer.kin
+kin build bin/check-reviewer.kin
+(
+    set -eu
+    demo=$(mktemp -d)
+    trap 'rm -rf "$demo"' EXIT
+    printf '%s' 'demo-reviewer' | ./build/enroll-reviewer --allow-stdin-password \
+        --allow-password-hash --allow-create=reviewer="$demo/reviewer.phc"
+    printf '%s' 'demo-reviewer' | ./build/check-reviewer --allow-stdin-password \
+        --allow-password-verify --allow-read=reviewer="$demo/reviewer.phc"
+)
+```
+
+Enrollment silently creates a new record and refuses to overwrite it. The read-only check prints `Reviewer verified.` on a match and flags older supported records for refresh without rewriting them. A mismatch exits 1 silently. `printf` avoids adding a newline, which would change the password.
+
 ## Save a receipt attachment
 
 ```sh

@@ -1,0 +1,16 @@
+use Kin\Cli\ExitStatus;
+use Kin\Crypto\Password;
+use Kin\IO\File;
+use Kin\IO\Stdin;
+
+#[Effects(Effect::StdinPassword, Effect::PasswordHash, Effect::FileCreate)]
+return match (Stdin::readPassword()) {
+    Ok($password) => match (Password::hash($password)) {
+        Ok($hash) => match (File::createText('reviewer', $hash->toStorage(), maxBytes: 128)) {
+            Ok($count) => ExitStatus::Success,
+            Err($failure) => ExitStatus::Failure,
+        },
+        Err($failure) => ExitStatus::Failure,
+    },
+    Err($failure) => ExitStatus::Failure,
+};

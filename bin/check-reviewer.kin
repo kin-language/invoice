@@ -1,0 +1,25 @@
+use Kin\Cli\ExitStatus;
+use Kin\Crypto\Password;
+use Kin\Crypto\PasswordCheck;
+use Kin\Crypto\PasswordHash;
+use Kin\IO\File;
+use Kin\IO\Stdin;
+
+#[Effects(Effect::FileRead, Effect::StdinPassword, Effect::PasswordVerify, Effect::Stdout)]
+$message = match (File::readText('reviewer', maxBytes: 128)) {
+    Ok($text) => match (PasswordHash::fromStorage($text)) {
+        Ok($stored) => match (Stdin::readPassword()) {
+            Ok($password) => match (Password::verify($password, $stored)) {
+                Ok(PasswordCheck::Verified) => 'Reviewer verified.',
+                Ok(PasswordCheck::VerifiedNeedsRehash) => 'Reviewer verified. Refresh the stored hash.',
+                Ok(PasswordCheck::Rejected) => '',
+                Err($failure) => '',
+            },
+            Err($failure) => '',
+        },
+        Err($failure) => '',
+    },
+    Err($failure) => '',
+};
+if ($message == '') { return ExitStatus::Failure; }
+echo "{$message}\n";

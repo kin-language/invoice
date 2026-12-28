@@ -123,8 +123,27 @@ test -s build/denied.txt
 "${KIN:-kin}" build bin/latest.kin
 "${KIN:-kin}" build bin/save-receipt.kin
 "${KIN:-kin}" build bin/receipt-sha256.kin
+"${KIN:-kin}" build bin/enroll-reviewer.kin
+"${KIN:-kin}" build bin/check-reviewer.kin
 out=$(mktemp -d build/export.XXXXXX)
 trap 'rm -rf "$out"' EXIT
+printf '%s' 'demo-reviewer' | ./build/enroll-reviewer --allow-stdin-password \
+    --allow-password-hash --allow-create=reviewer="$out/reviewer.phc" > "$out/stdout" 2> "$out/error"
+test ! -s "$out/stdout"
+test ! -s "$out/error"
+check_reviewer() {
+    ./build/check-reviewer --allow-stdin-password --allow-password-verify \
+        --allow-read=reviewer="$out/reviewer.phc" > "$out/stdout" 2> "$out/error"
+}
+printf '%s' 'demo-reviewer' | check_reviewer
+printf 'Reviewer verified.\n' | cmp - "$out/stdout"
+test ! -s "$out/error"
+status=0
+printf '%s\n' 'demo-reviewer' | check_reviewer || status=$?
+test "$status" -eq 1
+test ! -s "$out/stdout"
+test ! -s "$out/error"
+
 printf '\000\377\200\r\n' > "$out/scan"
 receipt="--allow-create-bytes=receipt=$out/receipt"
 ./build/save-receipt --allow-stdin-bytes "$receipt" < "$out/scan" > "$out/stdout" 2> "$out/error"
