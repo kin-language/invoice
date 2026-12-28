@@ -1,5 +1,15 @@
 namespace App\Billing;
 
+use Kin\Binary\BinaryFailure;
+use Kin\Binary\Bytes;
+
+#[Pure]
+function paymentLabel(String $encoded): Result<String, BinaryFailure>
+{
+    $bytes = Bytes::fromBase64Url($encoded)?;
+    return $bytes->toUtf8();
+}
+
 function statusFields(String $row): Result<List<String>, RegexFailure>
 {
     $separator = Regex::compile('[,;]')?;

@@ -31,6 +31,11 @@ Before discount: 38.62
 5% off: exact 36.689, half-even 36.69, half-away 36.69
 25% off: exact 28.965, half-even 28.96, half-away 28.97
 
+Public payment labels
+INV-007 · Café
+Label is not UTF-8.
+Invalid Base64URL label.
+
 Incoming payments by memo
 Transfer for INV-007: 9.660
 INV-007: 9.66, pending, 9.6500, 9.65

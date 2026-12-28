@@ -6,9 +6,11 @@ use App\Billing\InvoiceCalculator;
 use App\Billing\LineItem;
 use App\Billing\PaymentStatus;
 use App\Billing\SplitRequest;
+use Kin\Binary\BinaryFailure;
 use Kin\Time\Instant;
 use function App\Billing\appendIfPresent;
 use function App\Billing\paymentDeadline;
+use function App\Billing\paymentLabel;
 use function App\Billing\paymentLinkExpiry;
 use function App\Billing\paymentStatus;
 use function App\Billing\paymentsFor;
@@ -82,6 +84,16 @@ foreach ($rates as $quote) {
     $even = $evenCalculator->total($exact);
     $away = $awayCalculator->total($exact);
     echo "{$percent}% off: exact {$exact}, half-even {$even}, half-away {$away}\n";
+}
+
+echo "\nPublic payment labels\n";
+foreach (['SU5WLTAwNyDCtyBDYWbDqQ', '_w', '_x'] as $encoded) {
+    echo match (paymentLabel($encoded)) {
+        Ok($label) => "{$label}\n",
+        Err(BinaryFailure::InvalidUtf8) => "Label is not UTF-8.\n",
+        Err(BinaryFailure::InvalidBase64Url) => "Invalid Base64URL label.\n",
+        Err($failure) => "Could not read payment label.\n",
+    };
 }
 
 echo "\nIncoming payments by memo\n";

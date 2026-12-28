@@ -104,6 +104,8 @@ The JSON import example decodes an `Invoice` and its `LineItem` records, then pr
 
 [`SplitRequest`](src/Billing/SplitRequest.kin) uses `#[Validate]` to require at least one payer. Both `create()` and `with()` return a `Result`. The example rejects a zero-payer update, then uses the original request to split the same amount two ways. Creating a request with −1 payers fails the same check.
 
+The [payment label reader](src/Billing/reconciliation.kin) decodes unpadded Base64URL before checking UTF-8. `SU5WLTAwNyDCtyBDYWbDqQ` reads as `INV-007 · Café`. `_w` decodes to the byte `ff`, which cannot stand alone in UTF-8. `_x` fails earlier because its unused bits are nonzero.
+
 `groupBy()` lists incoming payments by exact memo in first-seen order. The four `INV-007` entries keep their original order, including the pending payment. Reconciliation credits a transfer only when its memo contains exactly one invoice reference. Memos with multiple references stay unallocated.
 
 `Regex->split()` reads stored statuses separated by commas or semicolons. In `unpaid,;SETTLED;settled`, the second field is missing and the third fails the case-sensitive status check.
