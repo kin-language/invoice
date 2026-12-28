@@ -4,6 +4,25 @@ Start with [bin/invoice.kin](bin/invoice.kin). It builds a two-item invoice, spl
 
 With `kin` and `blood` on your path, run `./test.sh` to build the commands, check the demo against [expected.txt](expected.txt) and test imports and exports. On Debian, install `g++`, `binutils` and `libre2-dev` for the native RE2 build and `openssl` for disposable test keys.
 
+## Calculate a total over loopback
+
+The optional [listener](bin/serve.kin) creates a fresh router for each request and uses the same invoice calculator as the CLI. Use synthetic data only. Other local processes can reach this unauthenticated development server. The default demo and test suite never open a listening socket.
+
+With Blood 0.0.25, run `blood pkg add http --dry-run` from the Kin compiler checkout once to populate the package cache. Then run these commands from Invoice:
+
+```sh
+kin build bin/serve.kin
+./build/serve --allow-http-listen=127.0.0.1:8080
+```
+
+In a second terminal, send two 245-cent pens with a 25-cent discount. Expect `465` followed by a newline.
+
+```sh
+curl --noproxy '*' --json '{"items":[{"name":"Pen","unitCents":245,"quantity":2}],"discountCents":25}' http://127.0.0.1:8080/total
+```
+
+`POST /total` accepts up to 1 MiB of UTF-8 invoice JSON. Invalid invoices return 400, unknown paths return 404, other methods on `/total` return 405, and oversized bodies return 413. Press Ctrl-C in the first terminal to stop the listener.
+
 ## Inspect an optional HTTPS link check
 
 The default demo stays offline. `check-payment-link` builds a `HEAD` request for `https://pay.example/invoices/INV-007` without credentials, a body or query fields. The reserved `.example` destination has no live payment service.

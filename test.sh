@@ -5,6 +5,9 @@ cd "$(dirname "$0")"
 ./build/invoice > build/actual.txt
 diff -u expected.txt build/actual.txt
 
+# Check the optional listener without binding a port or fetching server packages.
+"${KIN:-kin}" check bin/serve.kin
+
 "${KIN:-kin}" build bin/check-payment-link.kin
 # Exercise launch checks offline. Never grant the requested method and origin.
 for grant in --allow-http=GET@https://pay.example --allow-http=HEAD@https://other.example; do

@@ -1,0 +1,57 @@
+use Kin\Binary\Bytes;
+use Kin\Cli\ExitStatus;
+use Kin\Http\Header;
+use Kin\Http\HttpFailure;
+use Kin\Http\Method;
+use Kin\Http\Request;
+use Kin\Http\Response;
+use Kin\Http\Server;
+use Kin\Http\Status;
+use function App\Billing\previewInvoice;
+
+final class InvoiceRouter
+{
+    public function __construct(private readonly Request $request) {}
+
+    public function respond(): Result<Response, HttpFailure>
+    {
+        if ($this->request->url->encodedPath() != '/total') {
+            return Response::create(Status::create(404)?);
+        }
+        if ($this->request->method != Method::Post) {
+            return Response::create(Status::create(405)?, headers: [new Header('Allow', 'POST')]);
+        }
+
+        $body = $this->request->body;
+        if ($body == null) { return Response::create(Status::create(400)?); }
+        ?String $total = match ($body->toUtf8()) {
+            Ok($text) => match (previewInvoice($text, format: 'cents')) {
+                Ok($cents) => $cents,
+                Err($failure) => null,
+            },
+            Err($failure) => null,
+        };
+        if ($total == null) { return Response::create(Status::create(400)?); }
+        return match (Bytes::fromUtf8($total)) {
+            Ok($bytes) => Response::create(Status::create(200)?, headers: [
+                new Header('Content-Type', 'text/plain; charset=utf-8'),
+                new Header('Cache-Control', 'no-store'),
+            ], body: $bytes),
+            Err($failure) => Response::create(Status::create(500)?),
+        };
+    }
+}
+
+#[Pure]
+function handle(Request $request): Result<Response, HttpFailure>
+{
+    $router = new InvoiceRouter($request);
+    return $router->respond();
+}
+
+#[Effects(Effect::HttpListen)]
+return match (Server::serve(handle(...), listen: '127.0.0.1:8080',
+    maxBodyBytes: 1048576, readTimeoutMs: 5000, writeTimeoutMs: 5000)) {
+    Ok($served) => ExitStatus::Success,
+    Err($failure) => ExitStatus::Failure,
+};
