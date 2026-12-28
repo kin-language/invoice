@@ -6,7 +6,9 @@ With `kin` and `blood` on your path, run `./test.sh` to build the commands, chec
 
 ## Calculate a total over loopback
 
-The optional [listener](bin/serve.kin) creates a fresh router for each request and uses the same invoice calculator as the CLI. Use synthetic data only. Other local processes can reach this unauthenticated development server. The default demo and test suite never open a listening socket.
+The optional [listener](bin/serve.kin) validates its routes once before opening the socket. Each request reuses the router, creates its own `NoStore` middleware and uses the same invoice calculator as the CLI.
+
+Use synthetic data only. Other local processes can reach this unauthenticated development server. The default demo and test suite never open a listening socket.
 
 With Blood 0.0.25, run `blood pkg add http --dry-run` from the Kin compiler checkout once to populate the package cache. Then run these commands from Invoice:
 
