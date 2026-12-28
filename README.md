@@ -2,6 +2,19 @@
 
 Start with [bin/invoice.kin](bin/invoice.kin). It builds a two-item invoice, splits 3,862 cents among payers and compares two rounding policies on the same discount quote.
 
+With `kin` and `blood` on your path, run `./test.sh` to build both commands, check the demo against [expected.txt](expected.txt) and test piped input. On Debian, install `g++`, `binutils` and `libre2-dev` for the native RE2 build.
+
+## Pipe in an invoice
+
+```sh
+kin build bin/import.kin
+printf '%s\n' '{"items":[{"name":"Pen","unitCents":245,"quantity":2}],"discountCents":25}' | ./build/import --allow-stdin
+```
+
+The importer reads one UTF-8 JSON invoice up to 1 MiB, then prints the invoice with defaults and `Imported total: 465 cents`. Without `--allow-stdin`, it exits with status 2 before reading input. Run `kin permissions bin/import.kin` to inspect its effects. The original `./build/invoice` demo needs no input or flag.
+
+## What the demo covers
+
 The [billing code](src/Billing) lives in the `App\Billing` namespace. Kin reads the local PSR-4 mapping in `composer.json` directly.
 
 The catalog uses `keyBy()` because each SKU must identify one product. A second `PEN` at index 3 conflicts with the original at index 1. Kin reports both zero-based indexes and rejects the catalog instead of overwriting the price.
@@ -15,7 +28,3 @@ The JSON import example decodes an `Invoice` and its `LineItem` records, then pr
 `groupBy()` lists incoming payments by exact memo in first-seen order. The four `INV-007` entries keep their original order, including the pending payment. Reconciliation credits a transfer only when its memo contains exactly one invoice reference. Memos with multiple references stay unallocated.
 
 `Regex->split()` reads stored statuses separated by commas or semicolons. In `unpaid,;SETTLED;settled`, the second field is missing and the third fails the case-sensitive status check.
-
-On Debian, install `g++`, `binutils` and `libre2-dev` for the native RE2 build.
-
-With `kin` and `blood` on your path, run `./test.sh` to build the native app and compare its output with [expected.txt](expected.txt).

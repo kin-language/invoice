@@ -1,0 +1,10 @@
+use Kin\IO\Stdin;
+use function App\Billing\renderInvoice;
+
+#[Effects(Effect::Stdin, Effect::Stdout)]
+echo match (Stdin::readText(maxBytes: 1048576)) {
+    Ok($text) => renderInvoice($text),
+    Err(IoFailure::TooLarge) => "Invoice exceeds 1 MiB.\n",
+    Err(IoFailure::InvalidUtf8) => "Invoice must be UTF-8.\n",
+    Err($error) => "Could not read invoice.\n",
+};

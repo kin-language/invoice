@@ -13,11 +13,25 @@ function row(String $label, Int $cents): String
     return $label . ": {$cents} cents\n";
 }
 
+#[Pure]
 function previewInvoice(String $text): Result<String, JsonFailure>
 {
     $invoice = Json::decode<Invoice>($text)?;
     $json = Json::encode($invoice)?;
     return Ok("{$json}\n" . row('Imported total', $invoice->total()));
+}
+
+#[Pure]
+function renderInvoice(String $text): String
+{
+    return match (previewInvoice($text)) {
+        Ok($preview) => $preview,
+        Err(JsonFailure::WrongType($path)) => "Wrong type at {$path}\n",
+        Err(JsonFailure::MissingField($path)) => "Missing field at {$path}\n",
+        Err(JsonFailure::UnknownField($path)) => "Unknown field at {$path}\n",
+        Err(JsonFailure::DuplicateKey($path)) => "Duplicate key at {$path}\n",
+        Err($error) => "Invalid invoice JSON.\n",
+    };
 }
 
 function appendIfPresent<T: Immutable>(List<T> $items, Option<T> $candidate): List<T>
