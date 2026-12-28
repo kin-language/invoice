@@ -1,0 +1,21 @@
+use Kin\Cli\ExitStatus;
+use Kin\IO\Stderr;
+use Kin\Time\Clock;
+use Kin\Time\Instant;
+use function App\Billing\paymentLinkExpiry;
+
+#[Effects(Effect::WallClock, Effect::MonotonicClock, Effect::Stdout, Effect::Stderr)]
+$sent = Clock::now();
+$start = Clock::tick();
+?Instant $expiry = match (paymentLinkExpiry($sent)) {
+    Ok($end) => $end,
+    Err($failure) => null,
+};
+$elapsed = Clock::tick()->elapsedSince($start)->totalMicroseconds();
+if ($expiry == null) {
+    Stderr::write("Invalid payment link expiry.\n");
+    return ExitStatus::Failure;
+}
+echo 'Starts: ' . $sent->toIso() . "\n";
+echo 'Expires: ' . $expiry->toIso() . "\n";
+echo "Calculation: {$elapsed} us\n";

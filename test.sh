@@ -5,6 +5,19 @@ cd "$(dirname "$0")"
 ./build/invoice > build/actual.txt
 diff -u expected.txt build/actual.txt
 
+"${KIN:-kin}" build bin/payment-window.kin
+./build/payment-window --allow-wall-clock --allow-monotonic-clock > build/window.txt
+grep -Eq '^Starts: .+Z$' build/window.txt
+grep -Eq '^Expires: .+Z$' build/window.txt
+grep -Eq '^Calculation: [0-9]+ us$' build/window.txt
+for grant in --allow-wall-clock --allow-monotonic-clock; do
+    status=0
+    ./build/payment-window "$grant" > build/window.txt 2> build/window.err || status=$?
+    test "$status" -eq 2
+    test ! -s build/window.txt
+    test -s build/window.err
+done
+
 "${KIN:-kin}" build bin/import.kin
 invoice='{"items":[{"name":"Pen","unitCents":245,"quantity":2}],"discountCents":25}'
 printf '%s\n' "$invoice" | ./build/import --allow-stdin > build/import.txt 2> build/import.err

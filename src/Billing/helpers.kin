@@ -16,11 +16,10 @@ function paymentDeadline(String $issued, String $cutoff): Result<String, TimeFai
 }
 
 #[Pure]
-function paymentLinkExpiry(String $sent): Result<Instant, TimeFailure>
+function paymentLinkExpiry(Instant $sent): Result<Instant, TimeFailure>
 {
-    $start = Instant::parse($sent)?;
     $lifetime = Duration::seconds(30 * 60)?;
-    return $start->plus($lifetime);
+    return $sent->plus($lifetime);
 }
 
 // Settle in integer cents. Keep percentage quotes exact until final rounding.

@@ -4,6 +4,15 @@ Start with [bin/invoice.kin](bin/invoice.kin). It builds a two-item invoice, spl
 
 With `kin` and `blood` on your path, run `./test.sh` to build the commands, check the demo against [expected.txt](expected.txt) and test imports and exports. On Debian, install `g++`, `binutils` and `libre2-dev` for the native RE2 build.
 
+## Preview a payment window starting now
+
+```sh
+kin build bin/payment-window.kin
+./build/payment-window --allow-wall-clock --allow-monotonic-clock
+```
+
+`Clock::now()` sets the start of a 30-minute window. `Clock::tick()` and `elapsedSince()` measure the expiry calculation in whole microseconds, which can be zero. The preview prints both timestamps in UTC and sends no link. Only this command needs the two clock grants.
+
 ## Pipe in an invoice
 
 ```sh
