@@ -6,7 +6,7 @@ With `kin` and `blood` on your path, run `./test.sh` to build the commands, chec
 
 ## Calculate a total over loopback HTTPS
 
-The optional [listener](bin/serve.kin) validates its routes once before opening the socket. Each request reuses the router, creates its own `NoStore` middleware and uses the same invoice calculator as the CLI.
+The optional [listener](bin/serve.kin) validates its routes once before opening the socket. Each request reuses the router and uses the same invoice calculator as the CLI. Kin sets `Cache-Control: no-store` on every session listener response, including errors.
 
 Use synthetic data only. Blood 0.0.26 describes its TLS implementation as pre-alpha and unaudited. Other local processes can reach this development server without authenticating. The default demo and test suite never open a listening socket.
 
@@ -28,6 +28,7 @@ This Linux example creates a one-day identity in memory outside the checkout. Op
     printf 'cert=%s/invoice.pem\n' "$tls"
     ./build/serve --allow-https-listen=invoice@127.0.0.1:8443 \
         --allow-tls-chain="invoice=$tls/invoice.pem" --allow-tls-key="invoice=$tls/invoice.key" \
+        --allow-session=invoice@127.0.0.1:8443 \
         --allow-cookie-read=invoice_split_style@127.0.0.1:8443 \
         --allow-cookie-write=invoice_split_style@127.0.0.1:8443
 )
@@ -37,9 +38,11 @@ In a second terminal in Invoice, run the printed `cert=...` line, then define th
 
 ```sh
 base=https://127.0.0.1:8443
-invoice_curl() { curl --noproxy '*' --cacert "$cert" "$@"; }
+invoice_curl() { curl --noproxy '*' --cacert "$cert" -H "Origin: $base" "$@"; }
 invoice_curl "$base/split"
 ```
+
+Every POST, PUT, PATCH and DELETE needs exactly one `Origin: https://127.0.0.1:8443` header, even on routes that never change session state. A missing or different origin returns 403. The helper sends this header. It does not authenticate the caller.
 
 With a certificate your browser trusts, open [Split an invoice](https://127.0.0.1:8443/split). The demo splits 3,862 cents four ways: two people pay 966 cents and two pay 965. Change the total or payer count and select **Calculate split**. Use up to nine digits per field without leading zeros. Zero cents is valid, but you need at least one payer.
 
@@ -79,7 +82,27 @@ invoice_curl --json '{"items":[{"name":"Pen","unitCents":245,"quantity":2}],"dis
 
 Both POST routes read invoice fields only from the body with `$request->json<Invoice>()`. Query parameters cannot supply or override them. Send `Content-Type: application/json` with an optional UTF-8 charset. Missing or unsupported media types, including forms and `+json` types, return 415 for a nonempty body. Invalid invoices return 400. Bodies over 1 MiB return 413. Press Ctrl-C in the first terminal to stop the listener.
 
-Kin’s `Router` matches the path before the method. An unknown path returns 404. `GET /total` returns 405 with `Allow: POST`. Only a matched route runs the `NoStore` middleware, which sets `Cache-Control: no-store` on totals and input errors.
+Kin’s `Router` matches the path before the method. An unknown path returns 404. `GET /total` returns 405 with `Allow: POST`.
+
+### Remember a default payer count
+
+`POST /session` accepts JSON with one integer `payers` from 1 to 999,999,999. The listener keeps only this count in memory. The `__Host-kin-invoice` cookie carries an opaque ID, separate from the display preference. Anonymous reads default to four without creating a session. A `payers` query field overrides the saved count for one calculation only.
+
+```sh
+(
+    set -eu
+    jar=$(mktemp /dev/shm/invoice-cookies.XXXXXXXX)
+    trap 'rm -f "$jar"' EXIT
+    invoice_curl -c "$jar" --json '{"payers":3}' "$base/session"
+    invoice_curl -b "$jar" "$base/split?cents=465"
+    invoice_curl -b "$jar" -c "$jar" -X PUT "$base/session"
+    invoice_curl -b "$jar" "$base/session"
+    invoice_curl -b "$jar" -c "$jar" -X DELETE "$base/session"
+    invoice_curl -b "$jar" "$base/session"
+)
+```
+
+The split shows three shares of 155 cents. PUT rotates the ID and keeps three payers. DELETE revokes it and restores the default of four. Sessions expire after 30 minutes idle or 12 hours total and disappear on restart. The split form stays GET-only.
 
 ## Inspect an optional HTTPS link check
 

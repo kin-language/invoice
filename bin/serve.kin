@@ -10,7 +10,6 @@ use Kin\Html\HtmlFailure;
 use Kin\Http\HttpFailure;
 use Kin\Http\InputFailure;
 use Kin\Http\Method;
-use Kin\Http\Middleware;
 use Kin\Http\QueryFailure;
 use Kin\Http\Request;
 use Kin\Http\Response;
@@ -19,23 +18,17 @@ use Kin\Http\RouteMatch;
 use Kin\Http\Router;
 use Kin\Http\Server;
 use Kin\Http\ServerFailure;
+use Kin\Http\Session;
+use Kin\Http\SessionReply;
 use function App\Billing\planSplit;
 
 enum Action { case Total; case View; case Split; case UseWords; case ResetStyle; }
 
-final class NoStore implements Middleware
+#[Json]
+#[Record]
+final class SplitDefaults
 {
-    public function __construct() {}
-
-    public function before(Request $request): Result<?Response, HttpFailure>
-    {
-        return Ok(null);
-    }
-
-    public function after(Response $response): Result<Response, HttpFailure>
-    {
-        return $response->withHeader('Cache-Control', 'no-store');
-    }
+    public Int $payers;
 }
 
 #[Pure]
@@ -74,14 +67,14 @@ function invoiceView(Invoice $invoice): Result<HtmlDocument, HtmlFailure>
 }
 
 #[Pure]
-function splitFields(Request $request): Result<(String, String), QueryFailure>
+function splitFields(Request $request, Int $defaultPayers): Result<(String, String), QueryFailure>
 {
     $fields = $request->formQuery()?;
     $cents = $fields->single('cents')?;
     $payers = $fields->single('payers')?;
     return Ok((
         match ($cents) { Some($field) => $field->value ?? '', None => '3862' },
-        match ($payers) { Some($field) => $field->value ?? '', None => '4' }
+        match ($payers) { Some($field) => $field->value ?? '', None => "{$defaultPayers}" }
     ));
 }
 
@@ -142,7 +135,7 @@ function splitResponse(Request $request, (String, String) $fields): Result<Respo
 }
 
 #[Pure]
-function respond(Request $request, RouteMatch<Action> $hit): Result<Response, HttpFailure>
+function respond(Request $request, RouteMatch<Action> $hit, Int $defaultPayers): Result<Response, HttpFailure>
 {
     if ($hit->action == Action::UseWords) {
         $response = Response::empty()?;
@@ -153,7 +146,7 @@ function respond(Request $request, RouteMatch<Action> $hit): Result<Response, Ht
         return $response->withoutCookie('invoice_split_style');
     }
     if ($hit->action == Action::Split) {
-        return match (splitFields($request)) {
+        return match (splitFields($request, $defaultPayers)) {
             Ok($fields) => splitResponse($request, $fields),
             Err(QueryFailure::Duplicate) => Response::text('Use each field only once.', status: 400),
             Err($failure) => Response::text('Invalid query.', status: 400),
@@ -174,12 +167,43 @@ function respond(Request $request, RouteMatch<Action> $hit): Result<Response, Ht
 }
 
 #[Pure]
-function handle(Request $request, Router<Action> $router): Result<Response, HttpFailure>
+function splitSession(Request $request, SplitDefaults $defaults): Result<SessionReply<SplitDefaults>, HttpFailure>
 {
-    return $router->dispatch($request, respond(...), middleware: [new NoStore()]);
+    if ($request->method == Method::Get || $request->method == Method::Head) {
+        return Ok(SessionReply::Keep(Response::json($defaults)?));
+    }
+    if ($request->method == Method::Post) {
+        return match ($request->json<SplitDefaults>()) {
+            Ok($next) => match ($next->payers >= 1 && $next->payers <= 999999999) {
+                true => Ok(SessionReply::Save(Response::json($next)?, $next)),
+                false => Ok(SessionReply::Keep(Response::empty(400)?)),
+            },
+            Err(InputFailure::UnsupportedMediaType) => Ok(SessionReply::Keep(Response::empty(415)?)),
+            Err($failure) => Ok(SessionReply::Keep(Response::empty(400)?)),
+        };
+    }
+    if ($request->method == Method::Put) {
+        return Ok(SessionReply::Rotate(Response::empty()?, $defaults));
+    }
+    if ($request->method == Method::Delete) {
+        return Ok(SessionReply::Destroy(Response::empty()?));
+    }
+    $denied = Response::empty(405)?;
+    return Ok(SessionReply::Keep($denied->withHeader('Allow', 'GET, HEAD, POST, PUT, DELETE')?));
 }
 
-#[Effects(Effect::HttpsListen)]
+#[Pure]
+function handle(Request $request, Router<Action> $router, Session<SplitDefaults> $session): Result<SessionReply<SplitDefaults>, HttpFailure>
+{
+    $defaults = $session->value() ?? new SplitDefaults(4);
+    if ($request->url->encodedPath() == '/session') {
+        return splitSession($request, $defaults);
+    }
+    $response = $router->dispatch($request, fn ($req, $hit) => respond($req, $hit, $defaults->payers), middleware: [])?;
+    return Ok(SessionReply::Keep($response));
+}
+
+#[Effects(Effect::HttpsListen, Effect::Session)]
 return match (Router::create([
     new Route(Method::Get, '/split', Action::Split),
     new Route(Method::Put, '/preferences/split-words', Action::UseWords),
@@ -189,7 +213,7 @@ return match (Router::create([
 ])) {
     Err($failure) => ExitStatus::Failure,
     Ok($table) => match (Server::serveHttps(handle(...), router: $table,
-        listen: '127.0.0.1:8443', identity: 'invoice', maxBodyBytes: 1048576,
+        listen: '127.0.0.1:8443', identity: 'invoice', session: 'invoice', maxBodyBytes: 1048576,
         handshakeTimeoutMs: 3000, readTimeoutMs: 5000, writeTimeoutMs: 5000,
         readCookies: ['invoice_split_style'], writeCookies: ['invoice_split_style'])) {
         Ok($served) => ExitStatus::Success,
