@@ -6,7 +6,7 @@ With `kin` and `blood` on your path, run `./test.sh` to build the commands, chec
 
 ## Inspect an optional HTTPS link check
 
-The default demo stays offline. Only `check-payment-link` can send a request. It builds a `HEAD` request for `https://pay.example/invoices/INV-007` without credentials, a body or query fields. The reserved `.example` destination has no live payment service.
+The default demo stays offline. `check-payment-link` builds a `HEAD` request for `https://pay.example/invoices/INV-007` without credentials, a body or query fields. The reserved `.example` destination has no live payment service.
 
 Inspect the policy and build without sending anything. This command and the full test suite require libcurl with HTTPS and asynchronous DNS (`libcurl4-openssl-dev` on Debian).
 
@@ -16,6 +16,18 @@ kin build bin/check-payment-link.kin
 ```
 
 The exact grant `--allow-http=HEAD@https://pay.example` permits `HEAD` on **all paths** at that origin. Granting it allows a network attempt with a three-second timeout and a 1 KiB response body limit. The command prints the HTTP status and exits 0 only for 2xx. It does not follow redirects or confirm payment. The tests never supply the matching grant.
+
+## Inspect bearer access offline
+
+`check-invoice-access` uses `Client::sendBearer` for `GET https://billing.example/invoices/INV-007`. The example below clears the environment so Kin rejects the missing credential before DNS. Expect `Invoice credential unavailable.` on stderr and exit 1. Do not supply a real token.
+
+```sh
+kin permissions bin/check-invoice-access.kin
+kin build bin/check-invoice-access.kin
+env -i ./build/check-invoice-access --allow-http-bearer=INVOICE_API_TOKEN:GET@https://billing.example
+```
+
+The grant names the credential, method and origin. Kin binds `INVOICE_API_TOKEN` to this one origin, including its port, but the grant covers every path there. Ordinary HTTP and secret grants cannot substitute for it. The command limits responses to 64 KiB, prints only the HTTP status, and exits 0 only for 2xx. It never retries anonymously.
 
 ## Try a reviewer password check
 

@@ -1,0 +1,33 @@
+use Kin\Cli\ExitStatus;
+use Kin\Http\Client;
+use Kin\Http\ClientFailure;
+use Kin\Http\Method;
+use Kin\Http\Request;
+use Kin\Http\Status;
+use Kin\Http\Url;
+use Kin\IO\Stderr;
+
+#[Effects(Effect::HttpBearer, Effect::Stdout, Effect::Stderr)]
+?Request $request = match (Url::parse('https://billing.example/invoices/INV-007')) {
+    Ok($url) => match (Request::create(Method::Get, $url)) {
+        Ok($get) => $get,
+        Err($failure) => null,
+    },
+    Err($failure) => null,
+};
+if ($request == null) { return ExitStatus::Failure; }
+
+// Report only the status. The server could echo sensitive data in the response.
+Status | String $status = match (Client::sendBearer($request, token: 'INVOICE_API_TOKEN',
+    method: Method::Get, origin: 'https://billing.example', timeoutMs: 3000, maxResponseBytes: 65536)) {
+    Ok($response) => $response->status,
+    Err(ClientFailure::MissingCredential) => 'Invoice credential unavailable.',
+    Err(ClientFailure::InvalidCredential) => 'Invoice credential unavailable.',
+    Err($failure) => 'Could not check invoice access.',
+};
+if ($status is String) {
+    Stderr::write("{$status}\n");
+    return ExitStatus::Failure;
+}
+echo "HTTP {$status->code}\n";
+if (!$status->successful()) { return ExitStatus::Failure; }

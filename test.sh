@@ -15,6 +15,21 @@ for grant in --allow-http=GET@https://pay.example --allow-http=HEAD@https://othe
     test -s build/link.err
 done
 
+"${KIN:-kin}" build bin/check-invoice-access.kin
+bearer=--allow-http-bearer=INVOICE_API_TOKEN:GET@https://billing.example
+# With an empty environment, credential validation stops before DNS.
+status=0
+env -i ./build/check-invoice-access "$bearer" > build/access.txt 2> build/access.err || status=$?
+test "$status" -eq 1
+test ! -s build/access.txt
+printf 'Invoice credential unavailable.\n' | cmp - build/access.err
+status=0
+env -i ./build/check-invoice-access --allow-http=GET@https://billing.example \
+    --allow-secret=INVOICE_API_TOKEN > build/access.txt 2> build/access.err || status=$?
+test "$status" -eq 2
+test ! -s build/access.txt
+test -s build/access.err
+
 "${KIN:-kin}" build bin/payment-reference.kin
 ./build/payment-reference --allow-random > build/reference.txt 2> build/reference.err
 test ! -s build/reference.err
