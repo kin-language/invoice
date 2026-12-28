@@ -25,6 +25,18 @@ The original `--allow-stdin -- cents` shorthand still works. Use either the shor
 
 Invalid input or a failed read produces a diagnostic on stderr, leaves stdout empty and exits with status 1. Without `--allow-stdin`, Kin exits with status 2 before reading input. Run `kin permissions bin/import.kin` to inspect its effects. The original `./build/invoice` demo needs no input or flag.
 
+## Configure the output for a pipeline
+
+`import-env` reads the output format from `INVOICE_FORMAT` instead of command-line options. This example prints `465`:
+
+```sh
+kin build bin/import-env.kin
+printf '%s\n' '{"items":[{"name":"Pen","unitCents":245,"quantity":2}],"discountCents":25}' |
+    INVOICE_FORMAT=cents ./build/import-env --allow-stdin --allow-env=INVOICE_FORMAT
+```
+
+Only an unset variable defaults to `preview`. Set it to `preview`, `json` or `cents`. Empty, unsupported, invalid UTF-8 or over-32-byte values exit with status 1. The named grant is required even when unset. Omitting it exits with status 2. Other commands do not read the environment.
+
 ## Read a saved invoice
 
 `import-file` accepts the same formats and 1 MiB limit without requesting stdin. Grant the input named `invoice` a trusted regular file. After `./test.sh`, this example reads the saved invoice and prints `465`:

@@ -14,6 +14,24 @@ diff -u - build/import.txt <<'EOF'
 Imported total: 465 cents
 EOF
 
+"${KIN:-kin}" build bin/import-env.kin
+printf '%s\n' "$invoice" | env -i ./build/import-env --allow-stdin --allow-env=INVOICE_FORMAT > build/env.txt
+diff -u build/import.txt build/env.txt
+printf '%s\n' "$invoice" | env -i INVOICE_FORMAT=cents ./build/import-env --allow-stdin --allow-env=INVOICE_FORMAT > build/env.txt
+printf '465\n' | diff -u - build/env.txt
+for format in '' csv; do
+    status=0
+    env -i INVOICE_FORMAT="$format" ./build/import-env --allow-stdin --allow-env=INVOICE_FORMAT </dev/null > build/env.txt 2> build/env.err || status=$?
+    test "$status" -eq 1
+    test ! -s build/env.txt
+    grep -q '^Invalid INVOICE_FORMAT' build/env.err
+done
+status=0
+env -i INVOICE_FORMAT=cents ./build/import-env --allow-stdin </dev/null > build/env.txt 2> build/env.err || status=$?
+test "$status" -eq 2
+test ! -s build/env.txt
+test -s build/env.err
+
 head -n 1 build/import.txt > build/normalized.json
 printf '%s\n' "$invoice" | ./build/import --allow-stdin -- --format=json > build/import.txt 2> build/import.err
 test ! -s build/import.err

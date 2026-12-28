@@ -13,7 +13,12 @@ function outputFormat(List<String> $args): ?String
     if ($options == null) { return null; }
     if ($options->positionals == ['cents'] && $options->values->isEmpty()) { return 'cents'; }
     if (!$options->positionals->isEmpty()) { return null; }
-    $format = $options->values['format'] ?? 'preview';
+    return checkedFormat($options->values['format'] ?? 'preview');
+}
+
+#[Pure]
+function checkedFormat(String $format): ?String
+{
     if ($format == 'preview' || $format == 'json' || $format == 'cents') { return $format; }
     return null;
 }

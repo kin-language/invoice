@@ -1,0 +1,23 @@
+use Kin\IO\Env;
+use Kin\IO\Stdin;
+use Kin\IO\Stderr;
+use Kin\Cli\ExitStatus;
+use function App\Billing\checkedFormat;
+use function App\Billing\importInvoice;
+
+#[Effects(Effect::EnvRead, Effect::Stdin, Effect::Stdout, Effect::Stderr)]
+?String $format = match (Env::readText('INVOICE_FORMAT', maxBytes: 32)) {
+    Ok($value) => checkedFormat($value ?? 'preview'),
+    Err($error) => null,
+};
+if ($format == null) {
+    Stderr::write("Invalid INVOICE_FORMAT: expected preview, json or cents.\n");
+    return ExitStatus::Failure;
+}
+
+($ok, $message) = importInvoice(Stdin::readText(maxBytes: 1048576), $format);
+if (!$ok) {
+    Stderr::write($message);
+    return ExitStatus::Failure;
+}
+echo $message;
