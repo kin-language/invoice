@@ -18,6 +18,7 @@ use Kin\Http\Route;
 use Kin\Http\RouteMatch;
 use Kin\Http\Router;
 use Kin\Http\Server;
+use Kin\Http\ServerFailure;
 use function App\Billing\planSplit;
 
 enum Action { case Total; case View; case Split; case UseWords; case ResetStyle; }
@@ -178,7 +179,7 @@ function handle(Request $request, Router<Action> $router): Result<Response, Http
     return $router->dispatch($request, respond(...), middleware: [new NoStore()]);
 }
 
-#[Effects(Effect::HttpListen)]
+#[Effects(Effect::HttpsListen)]
 return match (Router::create([
     new Route(Method::Get, '/split', Action::Split),
     new Route(Method::Put, '/preferences/split-words', Action::UseWords),
@@ -187,10 +188,12 @@ return match (Router::create([
     new Route(Method::Post, '/invoice', Action::View),
 ])) {
     Err($failure) => ExitStatus::Failure,
-    Ok($table) => match (Server::serve(handle(...), router: $table, listen: '127.0.0.1:8080',
-        maxBodyBytes: 1048576, readTimeoutMs: 5000, writeTimeoutMs: 5000,
-        loopbackReadCookies: ['invoice_split_style'], loopbackWriteCookies: ['invoice_split_style'])) {
+    Ok($table) => match (Server::serveHttps(handle(...), router: $table,
+        listen: '127.0.0.1:8443', identity: 'invoice', maxBodyBytes: 1048576,
+        handshakeTimeoutMs: 3000, readTimeoutMs: 5000, writeTimeoutMs: 5000,
+        readCookies: ['invoice_split_style'], writeCookies: ['invoice_split_style'])) {
         Ok($served) => ExitStatus::Success,
+        Err(ServerFailure::InvalidIdentity) => ExitStatus::Usage,
         Err($failure) => ExitStatus::Failure,
     },
 };

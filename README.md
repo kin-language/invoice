@@ -4,56 +4,77 @@ Start with [bin/invoice.kin](bin/invoice.kin). It builds a two-item invoice, spl
 
 With `kin` and `blood` on your path, run `./test.sh` to build the commands, check the demo against [expected.txt](expected.txt) and test imports and exports. On Debian, install `g++`, `binutils` and `libre2-dev` for the native RE2 build and `openssl` for disposable test keys.
 
-## Calculate a total over loopback
+## Calculate a total over loopback HTTPS
 
 The optional [listener](bin/serve.kin) validates its routes once before opening the socket. Each request reuses the router, creates its own `NoStore` middleware and uses the same invoice calculator as the CLI.
 
-Use synthetic data only. Other local processes can reach this unauthenticated development server. The default demo and test suite never open a listening socket.
+Use synthetic data only. Blood 0.0.26 describes its TLS implementation as pre-alpha and unaudited. Other local processes can reach this development server without authenticating. The default demo and test suite never open a listening socket.
 
 With Blood 0.0.26, run `blood pkg add http --dry-run` from the Kin compiler checkout once to populate the package cache. The dry run may report that adding the dependency requires authority approval. Kin supplies the grants for its frozen server build. Then run these commands from Invoice:
 
+This Linux example creates a one-day identity in memory outside the checkout. OpenSSL generates the certificate and private key. Blood serves TLS 1.3. The listener checks the IP address, dates, key and file permissions before binding. Use regular files with no symlinks in their paths.
+
 ```sh
-kin build bin/serve.kin
-./build/serve --allow-http-listen=127.0.0.1:8080 \
-    --allow-cookie-read=invoice_split_style@127.0.0.1:8080 \
-    --allow-cookie-write=invoice_split_style@127.0.0.1:8080
+(
+    set -eu
+    kin build bin/serve.kin
+    umask 077
+    tls=$(mktemp -d /dev/shm/invoice.XXXXXXXX)
+    trap 'rm -rf "$tls"' EXIT
+    openssl req -new -x509 -days 1 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \
+        -noenc -subj /CN=invoice -addext 'subjectAltName=IP:127.0.0.1' \
+        -addext 'basicConstraints=critical,CA:FALSE' -addext 'extendedKeyUsage=serverAuth' \
+        -keyout "$tls/invoice.key" -out "$tls/invoice.pem"
+    printf 'cert=%s/invoice.pem\n' "$tls"
+    ./build/serve --allow-https-listen=invoice@127.0.0.1:8443 \
+        --allow-tls-chain="invoice=$tls/invoice.pem" --allow-tls-key="invoice=$tls/invoice.key" \
+        --allow-cookie-read=invoice_split_style@127.0.0.1:8443 \
+        --allow-cookie-write=invoice_split_style@127.0.0.1:8443
+)
 ```
 
-Open [Split an invoice](http://127.0.0.1:8080/split) in a browser. The demo splits 3,862 cents four ways: two people pay 966 cents and two pay 965. Change the total or payer count and select **Calculate split**. Use up to nine digits per field without leading zeros. Zero cents is valid, but you need at least one payer.
+In a second terminal in Invoice, run the printed `cert=...` line, then define this helper. It trusts the disposable certificate only for these requests and verifies the loopback IP. Stop the listener with Ctrl-C to remove the identity.
+
+```sh
+base=https://127.0.0.1:8443
+invoice_curl() { curl --noproxy '*' --cacert "$cert" "$@"; }
+invoice_curl "$base/split"
+```
+
+With a certificate your browser trusts, open [Split an invoice](https://127.0.0.1:8443/split). The demo splits 3,862 cents four ways: two people pay 966 cents and two pay 965. Change the total or payer count and select **Calculate split**. Use up to nine digits per field without leading zeros. Zero cents is valid, but you need at least one payer.
 
 The [GET form](resources/views/invoices/split.kin.html) puts both fields in the URL. It never saves an invoice or moves money. `formQuery()` reads the submitted values, `single()` rejects duplicates and `planSplit()` uses the same whole-cent calculation as the CLI.
 
 ### Show the split in words
 
-In a second terminal, use a dedicated cookie jar to try the one-day display preference. The first GET shows “One person pays 34 cents. 2 people pay 33 cents each.” After deletion, the same GET shows `1 × 34 cents + 2 × 33 cents`.
+Use a dedicated cookie jar to try the one-day display preference. The first GET shows “One person pays 34 cents. 2 people pay 33 cents each.” After deletion, the same GET shows `1 × 34 cents + 2 × 33 cents`.
 
 ```sh
-base=http://127.0.0.1:8080
 jar=build/split.cookies
-curl --noproxy '*' -c "$jar" -X PUT "$base/preferences/split-words"
-curl --noproxy '*' -b "$jar" "$base/split?cents=100&payers=3"
-curl --noproxy '*' -b "$jar" -c "$jar" -X DELETE "$base/preferences/split-words"
-curl --noproxy '*' -b "$jar" "$base/split?cents=100&payers=3"
+invoice_curl -c "$jar" -X PUT "$base/preferences/split-words"
+invoice_curl -b "$jar" "$base/split?cents=100&payers=3"
+invoice_curl -b "$jar" -c "$jar" -X DELETE "$base/preferences/split-words"
+invoice_curl -b "$jar" "$base/split?cents=100&payers=3"
 ```
 
-Only PUT and DELETE change the preference. The listener stores only `invoice_split_style=words`, never amounts, payer counts or session data. Browsers share cookies across ports on the same host. The exact grants above restrict the listener, not the browser.
+Only PUT and DELETE change the preference. Both set the `Secure` flag. The cookie contains only `invoice_split_style=words`, never amounts, payer counts or session data. Browsers share cookies across ports on the same host. The exact grants above restrict the listener, not the browser.
 
 ### Calculate and display a JSON invoice
 
-In a second terminal, send two 245-cent pens with a 25-cent discount. Expect `465` followed by a newline.
+Send two 245-cent pens with a 25-cent discount. Expect `465` followed by a newline.
 
 ```sh
-curl --noproxy '*' --json '{"items":[{"name":"Pen","unitCents":245,"quantity":2}],"discountCents":25}' http://127.0.0.1:8080/total
+invoice_curl --json '{"items":[{"name":"Pen","unitCents":245,"quantity":2}],"discountCents":25}' "$base/total"
 ```
 
 Send the same invoice to `POST /invoice` for an HTML view. Open `build/invoice.html` in a browser to see the line totals after item discounts, the applied invoice discount, shipping and the total due.
 
 `invoiceLine()` takes a `LineItem` and renders a [row](resources/views/components/invoice-line.kin.html) with an escaped name. The [invoice view](resources/views/invoices/show.kin.html) combines those `Html` fragments with the totals. The [layout](resources/views/layouts/app.kin.html) wraps the view in a page header and main region. `Html::document()` adds the title, language, UTF-8 charset and viewport, and `Response::html()` serves the complete `HtmlDocument`.
 
-Rebuild the listener after editing a template. The binary embeds the templates and needs no file access at runtime.
+Rebuild the listener after editing a template. The binary embeds the templates. Only the TLS identity files are needed at startup.
 
 ```sh
-curl --noproxy '*' --json '{"items":[{"name":"Pen","unitCents":245,"quantity":2}],"discountCents":25}' http://127.0.0.1:8080/invoice -o build/invoice.html
+invoice_curl --json '{"items":[{"name":"Pen","unitCents":245,"quantity":2}],"discountCents":25}' "$base/invoice" -o build/invoice.html
 ```
 
 Both POST routes read invoice fields only from the body with `$request->json<Invoice>()`. Query parameters cannot supply or override them. Send `Content-Type: application/json` with an optional UTF-8 charset. Missing or unsupported media types, including forms and `+json` types, return 415 for a nonempty body. Invalid invoices return 400. Bodies over 1 MiB return 413. Press Ctrl-C in the first terminal to stop the listener.
