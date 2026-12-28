@@ -1,10 +1,19 @@
 use Kin\IO\Stdin;
+use Kin\IO\Stderr;
+use Kin\Cli\ExitStatus;
 use function App\Billing\renderInvoice;
 
-#[Effects(Effect::Stdin, Effect::Stdout)]
-echo match (Stdin::readText(maxBytes: 1048576)) {
+#[Effects(Effect::Stdin, Effect::Stdout, Effect::Stderr)]
+($ok, $message) = match (Stdin::readText(maxBytes: 1048576)) {
     Ok($text) => renderInvoice($text),
-    Err(IoFailure::TooLarge) => "Invoice exceeds 1 MiB.\n",
-    Err(IoFailure::InvalidUtf8) => "Invoice must be UTF-8.\n",
-    Err($error) => "Could not read invoice.\n",
+    Err(IoFailure::TooLarge) => (false, "Invoice exceeds 1 MiB.\n"),
+    Err(IoFailure::InvalidUtf8) => (false, "Invoice must be UTF-8.\n"),
+    Err($error) => (false, "Could not read invoice.\n"),
 };
+
+if (!$ok) {
+    Stderr::write($message);
+    return ExitStatus::Failure;
+}
+echo $message;
+return ExitStatus::Success;

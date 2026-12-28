@@ -7,13 +7,18 @@ diff -u expected.txt build/actual.txt
 
 "${KIN:-kin}" build bin/import.kin
 invoice='{"items":[{"name":"Pen","unitCents":245,"quantity":2}],"discountCents":25}'
-printf '%s\n' "$invoice" | ./build/import --allow-stdin > build/import.txt
+printf '%s\n' "$invoice" | ./build/import --allow-stdin > build/import.txt 2> build/import.err
+test ! -s build/import.err
 diff -u - build/import.txt <<'EOF'
 {"items":[{"name":"Pen","unitCents":245,"quantity":2,"discountCents":0}],"discountCents":25,"shipping":null}
 Imported total: 465 cents
 EOF
-printf '%s\n' '{"items":[{"name":"Pen","unitCents":"245"}]}' | ./build/import --allow-stdin > build/import.txt
-printf '%s\n' 'Wrong type at /items/0/unitCents' | diff -u - build/import.txt
+
+status=0
+printf '%s\n' '{"items":[{"name":"Pen","unitCents":"245"}]}' | ./build/import --allow-stdin > build/import.txt 2> build/import.err || status=$?
+test "$status" -eq 1
+test ! -s build/import.txt
+printf '%s\n' 'Wrong type at /items/0/unitCents' | diff -u - build/import.err
 
 status=0
 printf '%s\n' "$invoice" | ./build/import > build/import.txt 2> build/denied.txt || status=$?

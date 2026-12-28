@@ -22,15 +22,15 @@ function previewInvoice(String $text): Result<String, JsonFailure>
 }
 
 #[Pure]
-function renderInvoice(String $text): String
+function renderInvoice(String $text): (Bool, String)
 {
     return match (previewInvoice($text)) {
-        Ok($preview) => $preview,
-        Err(JsonFailure::WrongType($path)) => "Wrong type at {$path}\n",
-        Err(JsonFailure::MissingField($path)) => "Missing field at {$path}\n",
-        Err(JsonFailure::UnknownField($path)) => "Unknown field at {$path}\n",
-        Err(JsonFailure::DuplicateKey($path)) => "Duplicate key at {$path}\n",
-        Err($error) => "Invalid invoice JSON.\n",
+        Ok($preview) => (true, $preview),
+        Err(JsonFailure::WrongType($path)) => (false, "Wrong type at {$path}\n"),
+        Err(JsonFailure::MissingField($path)) => (false, "Missing field at {$path}\n"),
+        Err(JsonFailure::UnknownField($path)) => (false, "Unknown field at {$path}\n"),
+        Err(JsonFailure::DuplicateKey($path)) => (false, "Duplicate key at {$path}\n"),
+        Err($error) => (false, "Invalid invoice JSON.\n"),
     };
 }
 

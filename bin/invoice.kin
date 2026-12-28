@@ -180,5 +180,6 @@ foreach ([
     '{"shipping":{"name":"Delivery","unitCents":350,"qty":1}}',
     '{"discountCents":25,"discountCents":50}'
 ] as $text) {
-    echo renderInvoice($text);
+    readonly (_, $message) = renderInvoice($text);
+    echo $message;
 }
