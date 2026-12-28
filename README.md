@@ -76,6 +76,8 @@ The [billing code](src/Billing) lives in the `App\Billing` namespace. Kin reads 
 
 The [payment deadline](src/Billing/helpers.kin) falls one calendar month after issue. `Date::plusMonthsClamped()` uses the last day of a shorter month, so the January 31, 2024 invoice is due February 29 at 17:00:00. `TimeOfDay` holds the cutoff without consulting a clock or assuming a timezone.
 
+The payment link lasts 30 minutes. `Instant::parse()` reads the explicit `+01:00` offset, so the send time is 23:45:00.125 UTC on February 28. Adding a `Duration` of 1,800 seconds gives 00:15:00.125 UTC on February 29. Expiring the link leaves the invoice deadline unchanged.
+
 The catalog uses `keyBy()` because each SKU must identify one product. A second `PEN` at index 3 conflicts with the original at index 1. Kin reports both zero-based indexes and rejects the catalog instead of overwriting the price.
 
 `sortBy()` creates a price list without changing the source catalog. The pen and eraser both cost 245 cents, so they appear in their original order, pen first.

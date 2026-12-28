@@ -8,6 +8,7 @@ use App\Billing\PaymentStatus;
 use App\Billing\SplitRequest;
 use function App\Billing\appendIfPresent;
 use function App\Billing\paymentDeadline;
+use function App\Billing\paymentLinkExpiry;
 use function App\Billing\paymentStatus;
 use function App\Billing\paymentsFor;
 use function App\Billing\receivedAmount;
@@ -40,6 +41,11 @@ $issued = '2024-01-31';
 echo match (paymentDeadline(issued: $issued, cutoff: '17:00:00')) {
     Ok($deadline) => "Issued {$issued}, payable by {$deadline}\n",
     Err($failure) => "Invalid payment deadline.\n",
+};
+$sent = '2024-02-29T00:45:00.125+01:00';
+echo match (paymentLinkExpiry($sent)) {
+    Ok($expiry) => "Payment link sent {$sent}, expires " . $expiry->toIso() . "\n",
+    Err($failure) => "Invalid payment link expiry.\n",
 };
 
 ?SplitRequest $original = match (SplitRequest::create(cents: $due, payers: 4)) {

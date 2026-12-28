@@ -1,6 +1,8 @@
 namespace App\Billing;
 
 use Kin\Time\Date;
+use Kin\Time\Duration;
+use Kin\Time\Instant;
 use Kin\Time\TimeFailure;
 use Kin\Time\TimeOfDay;
 
@@ -11,6 +13,14 @@ function paymentDeadline(String $issued, String $cutoff): Result<String, TimeFai
     $due = $start->plusMonthsClamped(1)?;
     $time = TimeOfDay::parse($cutoff)?;
     return Ok($due->toIso() . ' at ' . $time->toIso());
+}
+
+#[Pure]
+function paymentLinkExpiry(String $sent): Result<Instant, TimeFailure>
+{
+    $start = Instant::parse($sent)?;
+    $lifetime = Duration::seconds(30 * 60)?;
+    return $start->plus($lifetime);
 }
 
 // Settle in integer cents. Keep percentage quotes exact until final rounding.

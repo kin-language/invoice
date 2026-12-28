@@ -6,6 +6,7 @@ Full-price lines: 490 cents
 Invoice discount "WELCOME": -125 cents
 Total due: 3862 cents
 Issued 2024-01-31, payable by 2024-02-29 at 17:00:00
+Payment link sent 2024-02-29T00:45:00.125+01:00, expires 2024-02-29T00:15:00.125Z
 
 Split across 4 payers
 Payer 1: 966 cents
