@@ -4,6 +4,15 @@ Start with [bin/invoice.kin](bin/invoice.kin). It builds a two-item invoice, spl
 
 With `kin` and `blood` on your path, run `./test.sh` to build the commands, check the demo against [expected.txt](expected.txt) and test imports and exports. On Debian, install `g++`, `binutils` and `libre2-dev` for the native RE2 build.
 
+## Generate a public payment reference
+
+```sh
+kin build bin/payment-reference.kin
+./build/payment-reference --allow-random
+```
+
+Each run prints `PAY-` followed by a lowercase UUID v4. This public label grants no access and is separate from the `INV-007` invoice numbers used for reconciliation. Only this command needs `--allow-random`. If the random source fails, the command exits with status 1 without printing a reference.
+
 ## Preview a payment window starting now
 
 ```sh

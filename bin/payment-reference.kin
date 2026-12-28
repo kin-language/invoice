@@ -1,0 +1,14 @@
+use Kin\Cli\ExitStatus;
+use Kin\IO\Stderr;
+use Kin\Id\Uuid;
+
+#[Effects(Effect::Random, Effect::Stdout, Effect::Stderr)]
+?Uuid $id = match (Uuid::v4()) {
+    Ok($value) => $value,
+    Err($error) => null,
+};
+if ($id == null) {
+    Stderr::write("Could not generate a payment reference.\n");
+    return ExitStatus::Failure;
+}
+echo 'PAY-' . $id->toString() . "\n";

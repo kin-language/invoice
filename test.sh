@@ -5,6 +5,17 @@ cd "$(dirname "$0")"
 ./build/invoice > build/actual.txt
 diff -u expected.txt build/actual.txt
 
+"${KIN:-kin}" build bin/payment-reference.kin
+./build/payment-reference --allow-random > build/reference.txt 2> build/reference.err
+test ! -s build/reference.err
+test "$(wc -c < build/reference.txt)" -eq 41
+grep -Eq '^PAY-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$' build/reference.txt
+status=0
+./build/payment-reference > build/reference.txt 2> build/reference.err || status=$?
+test "$status" -eq 2
+test ! -s build/reference.txt
+test -s build/reference.err
+
 "${KIN:-kin}" build bin/payment-window.kin
 ./build/payment-window --allow-wall-clock --allow-monotonic-clock > build/window.txt
 grep -Eq '^Starts: .+Z$' build/window.txt
