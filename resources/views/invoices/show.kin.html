@@ -1,1 +1,5 @@
-<h1>Invoice</h1><ul>{{ lines }}</ul><p>Invoice discount: {{ discount }} cents<br>Shipping: {{ shipping }} cents</p><h2>Total due: {{ due }} cents</h2>
+<ul aria-label="Line items">{{ lines }}</ul>
+<section aria-label="Invoice summary">
+    <p>Invoice discount: {{ discount }} cents<br>Shipping: {{ shipping }} cents</p>
+    <h2>Total due: {{ due }} cents</h2>
+</section>

@@ -1,6 +1,8 @@
 use App\Billing\Invoice;
+use App\Billing\LineItem;
 use Kin\Cli\ExitStatus;
 use Kin\Html\Html;
+use Kin\Html\HtmlDocument;
 use Kin\Html\HtmlFailure;
 use Kin\Http\HttpFailure;
 use Kin\Http\InputFailure;
@@ -38,17 +40,31 @@ function invoiceTotal(Invoice $invoice): Result<Response, HttpFailure>
 }
 
 #[Pure]
-function invoiceView(Invoice $invoice): Result<Html, HtmlFailure>
+function invoiceLine(LineItem $item): Result<Html, HtmlFailure>
+{
+    return Html::view('components.invoice-line',
+        name: $item->name, quantity: $item->quantity, cents: $item->total());
+}
+
+#[Pure]
+function layout(String $title, Html $content): Result<HtmlDocument, HtmlFailure>
+{
+    $body = Html::view('layouts.app', title: $title, content: $content)?;
+    return Html::document(title: $title, lang: 'en', body: $body);
+}
+
+#[Pure]
+function invoiceView(Invoice $invoice): Result<HtmlDocument, HtmlFailure>
 {
     MutableList<Html> $lines = [];
     foreach ($invoice->items as $item) {
-        $lines[] = Html::render('<li><strong>{{ name }}</strong> × {{ quantity }}: {{ cents }} cents</li>',
-            name: $item->name, quantity: $item->quantity, cents: $item->total())?;
+        $lines[] = invoiceLine($item)?;
     }
     $due = $invoice->total();
     $discount = $invoice->total(applyInvoiceDiscount: false) - $due;
-    return Html::view('invoices.show',
-        lines: $lines->freeze(), discount: $discount, shipping: $invoice->shipping?->total() ?? 0, due: $due);
+    $content = Html::view('invoices.show',
+        lines: $lines->freeze(), discount: $discount, shipping: $invoice->shipping?->total() ?? 0, due: $due)?;
+    return layout(title: 'Invoice', content: $content);
 }
 
 #[Pure]

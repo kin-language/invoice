@@ -25,7 +25,9 @@ curl --noproxy '*' --json '{"items":[{"name":"Pen","unitCents":245,"quantity":2}
 
 Send the same invoice to `POST /invoice` for an HTML view. Open `build/invoice.html` in a browser to see the line totals after item discounts, the applied invoice discount, shipping and the total due.
 
-`Html::render()` escapes item names in each row. `Html::view('invoices.show', ...)` passes the typed rows and totals to [the invoice template](resources/views/invoices/show.kin.html). `Response::html()` serves the result as UTF-8 HTML. Rebuild the listener after editing the template. The binary embeds it and needs no file access at runtime.
+`invoiceLine()` takes a `LineItem` and renders a [row](resources/views/components/invoice-line.kin.html) with an escaped name. The [invoice view](resources/views/invoices/show.kin.html) combines those `Html` fragments with the totals. The [layout](resources/views/layouts/app.kin.html) wraps the view in a page header and main region. `Html::document()` adds the title, language, UTF-8 charset and viewport, and `Response::html()` serves the complete `HtmlDocument`.
+
+Rebuild the listener after editing a template. The binary embeds all three templates and needs no file access at runtime.
 
 ```sh
 curl --noproxy '*' --json '{"items":[{"name":"Pen","unitCents":245,"quantity":2}],"discountCents":25}' http://127.0.0.1:8080/invoice -o build/invoice.html
