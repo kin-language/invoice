@@ -1,7 +1,5 @@
 use App\Billing\Invoice;
-use Kin\Binary\Bytes;
 use Kin\Cli\ExitStatus;
-use Kin\Http\Header;
 use Kin\Http\HttpFailure;
 use Kin\Http\InputFailure;
 use Kin\Http\Method;
@@ -12,7 +10,6 @@ use Kin\Http\Route;
 use Kin\Http\RouteMatch;
 use Kin\Http\Router;
 use Kin\Http\Server;
-use Kin\Http\Status;
 
 enum Action { case Total; }
 
@@ -35,12 +32,7 @@ final class NoStore implements Middleware
 function invoiceTotal(Invoice $invoice): Result<Response, HttpFailure>
 {
     $total = $invoice->total();
-    return match (Bytes::fromUtf8("{$total}\n")) {
-        Ok($bytes) => Response::create(Status::create(200)?, headers: [
-            new Header('Content-Type', 'text/plain; charset=utf-8'),
-        ], body: $bytes),
-        Err($failure) => Response::create(Status::create(500)?),
-    };
+    return Response::text("{$total}\n");
 }
 
 #[Pure]
@@ -49,8 +41,8 @@ function respond(Request $request, RouteMatch<Action> $hit): Result<Response, Ht
     return match ($hit->action) {
         Action::Total => match ($request->json<Invoice>()) {
             Ok($invoice) => invoiceTotal($invoice),
-            Err(InputFailure::UnsupportedMediaType) => Response::create(Status::create(415)?),
-            Err($failure) => Response::create(Status::create(400)?),
+            Err(InputFailure::UnsupportedMediaType) => Response::empty(415),
+            Err($failure) => Response::empty(400),
         },
     };
 }

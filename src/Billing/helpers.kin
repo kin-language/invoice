@@ -1,6 +1,5 @@
 namespace App\Billing;
 
-use Kin\Http\Header;
 use Kin\Http\HttpFailure;
 use Kin\Http\LinkFailure;
 use Kin\Http\Method;
@@ -9,7 +8,6 @@ use Kin\Http\Request;
 use Kin\Http\Response;
 use Kin\Http\Route;
 use Kin\Http\Router;
-use Kin\Http\Status;
 use Kin\Http\Url;
 use Kin\Time\Date;
 use Kin\Time\Duration;
@@ -49,10 +47,8 @@ function previewPaymentLink(Url $url, Query $details): Result<String, HttpFailur
         Ok($query) => $query->fields() == $details->fields(),
         Err($failure) => false,
     };
-    $status = Status::create(match ($matches) { true => 200, false => 400 })?;
-    $response = Response::create($status, headers: [
-        new Header('Cache-Control', 'no-store'),
-    ])?;
+    $empty = Response::empty(match ($matches) { true => 200, false => 400 })?;
+    $response = $empty->withHeader('Cache-Control', 'no-store')?;
     $cache = $response->singleHeader('cache-control')? ?? 'unspecified';
     $method = $request->method->value;
     $code = $response->status->code;
