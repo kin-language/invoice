@@ -1,0 +1,16 @@
+use Kin\Binary\Bytes;
+use Kin\Cli\ExitStatus;
+use Kin\Crypto\Hash;
+use Kin\IO\File;
+use Kin\IO\Stderr;
+
+#[Effects(Effect::FileReadBytes, Effect::Stdout, Effect::Stderr)]
+?Bytes $receipt = match (File::readBytes('receipt', maxBytes: 1048576)) {
+    Ok($data) => $data,
+    Err($failure) => null,
+};
+if ($receipt == null || $receipt->isEmpty()) {
+    Stderr::write("Expected a readable receipt of 1 byte to 1 MiB.\n");
+    return ExitStatus::Failure;
+}
+echo Hash::sha256($receipt)->toHex() . "\n";

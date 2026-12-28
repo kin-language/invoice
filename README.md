@@ -13,6 +13,15 @@ kin build bin/save-receipt.kin
 
 Use a trusted directory. The command saves 1 byte through 1 MiB exactly as received, without checking the file format. It creates the file atomically and never overwrites an existing receipt. Success is silent. Empty or oversized input and file errors exit 1. Missing or incorrect grants exit 2. Text grants cannot substitute for the two binary grants.
 
+## Check a saved receipt
+
+```sh
+kin build bin/receipt-sha256.kin
+./build/receipt-sha256 --allow-read-bytes=receipt=INV-007.pdf
+```
+
+Compare the printed SHA-256 checksum with a trusted copy to spot changes. The command hashes the exact file bytes and prints one lowercase hex line. It accepts the same 1-byte to 1-MiB range as `save-receipt`. Hashing needs no secret or signing grant. A checksum alone cannot authenticate the sender.
+
 ## Generate a public payment reference
 
 ```sh
