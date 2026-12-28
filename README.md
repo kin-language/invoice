@@ -14,12 +14,31 @@ With Blood 0.0.26, run `blood pkg add http --dry-run` from the Kin compiler chec
 
 ```sh
 kin build bin/serve.kin
-./build/serve --allow-http-listen=127.0.0.1:8080
+./build/serve --allow-http-listen=127.0.0.1:8080 \
+    --allow-cookie-read=invoice_split_style@127.0.0.1:8080 \
+    --allow-cookie-write=invoice_split_style@127.0.0.1:8080
 ```
 
 Open [Split an invoice](http://127.0.0.1:8080/split) in a browser. The demo splits 3,862 cents four ways: two people pay 966 cents and two pay 965. Change the total or payer count and select **Calculate split**. Use up to nine digits per field without leading zeros. Zero cents is valid, but you need at least one payer.
 
 The [GET form](resources/views/invoices/split.kin.html) puts both fields in the URL. It never saves an invoice or moves money. `formQuery()` reads the submitted values, `single()` rejects duplicates and `planSplit()` uses the same whole-cent calculation as the CLI.
+
+### Show the split in words
+
+In a second terminal, use a dedicated cookie jar to try the one-day display preference. The first GET shows “One person pays 34 cents. 2 people pay 33 cents each.” After deletion, the same GET shows `1 × 34 cents + 2 × 33 cents`.
+
+```sh
+base=http://127.0.0.1:8080
+jar=build/split.cookies
+curl --noproxy '*' -c "$jar" -X PUT "$base/preferences/split-words"
+curl --noproxy '*' -b "$jar" "$base/split?cents=100&payers=3"
+curl --noproxy '*' -b "$jar" -c "$jar" -X DELETE "$base/preferences/split-words"
+curl --noproxy '*' -b "$jar" "$base/split?cents=100&payers=3"
+```
+
+Only PUT and DELETE change the preference. The listener stores only `invoice_split_style=words`, never amounts, payer counts or session data. Browsers share cookies across ports on the same host. The exact grants above restrict the listener, not the browser.
+
+### Calculate and display a JSON invoice
 
 In a second terminal, send two 245-cent pens with a 25-cent discount. Expect `465` followed by a newline.
 

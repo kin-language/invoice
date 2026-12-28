@@ -20,7 +20,7 @@ use Kin\Http\Router;
 use Kin\Http\Server;
 use function App\Billing\planSplit;
 
-enum Action { case Total; case View; case Split; }
+enum Action { case Total; case View; case Split; case UseWords; case ResetStyle; }
 
 final class NoStore implements Middleware
 {
@@ -103,24 +103,27 @@ function splitView(Request $request, String $cents, String $payers, String $resu
 }
 
 #[Pure]
-function shares(Int $count, Int $cents): String
+function shares(Int $count, Int $cents, Bool $words): String
 {
-    if ($cents == 1) { return "{$count} × 1 cent"; }
-    return "{$count} × {$cents} cents";
+    $amount = match ($cents == 1) { true => '1 cent', false => "{$cents} cents" };
+    if (!$words) { return "{$count} × {$amount}"; }
+    if ($count == 1) { return "One person pays {$amount}."; }
+    return "{$count} people pay {$amount} each.";
 }
 
 #[Pure]
-function splitSummary(String $cents, String $payers): (Int, String)
+function splitSummary(String $cents, String $payers, Bool $words): (Int, String)
 {
     $amount = wholeNumber($cents);
     $count = wholeNumber($payers);
     if ($amount == null || $count == null) {
         return (400, 'Use up to 9 digits per field, with no signs, spaces or leading zeros.');
     }
+    $separator = match ($words) { true => ' ', false => ' + ' };
     return match (planSplit(SplitRequest::create(cents: $amount, payers: $count))) {
-        Ok(SplitPlan::Equal($n, $share)) => (200, shares($n, $share)),
+        Ok(SplitPlan::Equal($n, $share)) => (200, shares($n, $share, $words)),
         Ok(SplitPlan::Distributed($n, $base, $extra)) =>
-            (200, shares($extra, $base + 1) . ' + ' . shares($n - $extra, $base)),
+            (200, shares($extra, $base + 1, $words) . $separator . shares($n - $extra, $base, $words)),
         Err($failure) => (400, 'Enter at least one payer.'),
     };
 }
@@ -129,7 +132,8 @@ function splitSummary(String $cents, String $payers): (Int, String)
 function splitResponse(Request $request, (String, String) $fields): Result<Response, HttpFailure>
 {
     readonly ($cents, $payers) = $fields;
-    readonly ($status, $result) = splitSummary($cents, $payers);
+    $style = $request->cookie('invoice_split_style') ?? 'compact';
+    readonly ($status, $result) = splitSummary($cents, $payers, words: $style == 'words');
     return match (splitView($request, $cents, $payers, $result)) {
         Ok($page) => Response::html($page, status: $status),
         Err($failure) => Response::empty(500),
@@ -139,6 +143,14 @@ function splitResponse(Request $request, (String, String) $fields): Result<Respo
 #[Pure]
 function respond(Request $request, RouteMatch<Action> $hit): Result<Response, HttpFailure>
 {
+    if ($hit->action == Action::UseWords) {
+        $response = Response::empty()?;
+        return $response->withCookie('invoice_split_style', 'words', maxAge: 86400);
+    }
+    if ($hit->action == Action::ResetStyle) {
+        $response = Response::empty()?;
+        return $response->withoutCookie('invoice_split_style');
+    }
     if ($hit->action == Action::Split) {
         return match (splitFields($request)) {
             Ok($fields) => splitResponse($request, $fields),
@@ -169,12 +181,15 @@ function handle(Request $request, Router<Action> $router): Result<Response, Http
 #[Effects(Effect::HttpListen)]
 return match (Router::create([
     new Route(Method::Get, '/split', Action::Split),
+    new Route(Method::Put, '/preferences/split-words', Action::UseWords),
+    new Route(Method::Delete, '/preferences/split-words', Action::ResetStyle),
     new Route(Method::Post, '/total', Action::Total),
     new Route(Method::Post, '/invoice', Action::View),
 ])) {
     Err($failure) => ExitStatus::Failure,
     Ok($table) => match (Server::serve(handle(...), router: $table, listen: '127.0.0.1:8080',
-        maxBodyBytes: 1048576, readTimeoutMs: 5000, writeTimeoutMs: 5000)) {
+        maxBodyBytes: 1048576, readTimeoutMs: 5000, writeTimeoutMs: 5000,
+        loopbackReadCookies: ['invoice_split_style'], loopbackWriteCookies: ['invoice_split_style'])) {
         Ok($served) => ExitStatus::Success,
         Err($failure) => ExitStatus::Failure,
     },
