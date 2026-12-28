@@ -13,11 +13,15 @@ printf '%s\n' '{"items":[{"name":"Pen","unitCents":245,"quantity":2}],"discountC
 
 The importer reads one UTF-8 JSON invoice up to 1 MiB. On success it prints the invoice with defaults and the total to stdout, then exits with status 0. The example prints `Imported total: 465 cents`.
 
-For a script that needs just the integer total, pass `cents` after the `--` separator. This prints `465` followed by a newline. Unknown or extra arguments produce a usage message on stderr and exit with status 2.
+Choose an output format after the `--` separator. `--format=preview` is the default. `--format=json` prints only the invoice with defaults, so another command can read it. `--format=cents` prints only the integer total. This pipeline prints `465`:
 
 ```sh
-printf '%s\n' '{"items":[{"name":"Pen","unitCents":245,"quantity":2}],"discountCents":25}' | ./build/import --allow-stdin -- cents
+printf '%s\n' '{"items":[{"name":"Pen","unitCents":245,"quantity":2}],"discountCents":25}' |
+    ./build/import --allow-stdin -- --format=json |
+    ./build/import --allow-stdin -- --format=cents
 ```
+
+The original `--allow-stdin -- cents` shorthand still works. Use either the shorthand or one `--format=value` option. Invalid or conflicting options print usage to stderr and exit with status 2.
 
 Invalid input or a failed read produces a diagnostic on stderr, leaves stdout empty and exits with status 1. Without `--allow-stdin`, Kin exits with status 2 before reading input. Run `kin permissions bin/import.kin` to inspect its effects. The original `./build/invoice` demo needs no input or flag.
 

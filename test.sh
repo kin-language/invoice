@@ -14,15 +14,24 @@ diff -u - build/import.txt <<'EOF'
 Imported total: 465 cents
 EOF
 
-printf '%s\n' "$invoice" | ./build/import --allow-stdin -- cents > build/import.txt 2> build/import.err
+head -n 1 build/import.txt > build/normalized.json
+printf '%s\n' "$invoice" | ./build/import --allow-stdin -- --format=json > build/import.txt 2> build/import.err
 test ! -s build/import.err
-printf '465\n' | diff -u - build/import.txt
+diff -u build/normalized.json build/import.txt
 
-status=0
-./build/import --allow-stdin -- cents extra </dev/null > build/import.txt 2> build/import.err || status=$?
-test "$status" -eq 2
-test ! -s build/import.txt
-grep -q '^Usage:' build/import.err
+for mode in cents --format=cents; do
+    ./build/import --allow-stdin -- "$mode" < build/normalized.json > build/import.txt 2> build/import.err
+    test ! -s build/import.err
+    printf '465\n' | diff -u - build/import.txt
+done
+
+for extra in extra --format=json; do
+    status=0
+    ./build/import --allow-stdin -- cents "$extra" </dev/null > build/import.txt 2> build/import.err || status=$?
+    test "$status" -eq 2
+    test ! -s build/import.txt
+    grep -q '^Usage:' build/import.err
+done
 
 status=0
 printf '%s\n' '{"items":[{"name":"Pen","unitCents":"245"}]}' | ./build/import --allow-stdin > build/import.txt 2> build/import.err || status=$?

@@ -14,19 +14,22 @@ function row(String $label, Int $cents): String
 }
 
 #[Pure]
-function previewInvoice(String $text, Bool $centsOnly): Result<String, JsonFailure>
+function previewInvoice(String $text, String $format): Result<String, JsonFailure>
 {
     $invoice = Json::decode<Invoice>($text)?;
-    $total = $invoice->total();
-    if ($centsOnly) { return Ok("{$total}\n"); }
+    if ($format == 'cents') {
+        $total = $invoice->total();
+        return Ok("{$total}\n");
+    }
     $json = Json::encode($invoice)?;
-    return Ok("{$json}\n" . row('Imported total', $total));
+    if ($format == 'json') { return Ok("{$json}\n"); }
+    return Ok("{$json}\n" . row('Imported total', $invoice->total()));
 }
 
 #[Pure]
-function renderInvoice(String $text, Bool $centsOnly = false): (Bool, String)
+function renderInvoice(String $text, String $format = 'preview'): (Bool, String)
 {
-    return match (previewInvoice($text, $centsOnly)) {
+    return match (previewInvoice($text, $format)) {
         Ok($preview) => (true, $preview),
         Err(JsonFailure::WrongType($path)) => (false, "Wrong type at {$path}\n"),
         Err(JsonFailure::MissingField($path)) => (false, "Missing field at {$path}\n"),

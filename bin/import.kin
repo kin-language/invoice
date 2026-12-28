@@ -2,18 +2,22 @@ use Kin\IO\Stdin;
 use Kin\IO\Stderr;
 use Kin\Cli\Args;
 use Kin\Cli\ExitStatus;
+use Kin\Cli\OptionKind;
+use Kin\Cli\Options;
 use function App\Billing\renderInvoice;
 
 #[Effects(Effect::Args, Effect::Stdin, Effect::Stdout, Effect::Stderr)]
-$args = Args::all();
-$centsOnly = $args == ['cents'];
-if (!$args->isEmpty() && !$centsOnly) {
-    Stderr::write("Usage: import --allow-stdin [-- cents]\n");
+$format = match (Options::parse(Args::all(), ['format' => OptionKind::Value])) {
+    Ok($options) => outputFormat($options),
+    Err($error) => '',
+};
+if ($format != 'preview' && $format != 'json' && $format != 'cents') {
+    Stderr::write("Usage: import --allow-stdin [-- --format=preview|json|cents]\n");
     return ExitStatus::Usage;
 }
 
 ($ok, $message) = match (Stdin::readText(maxBytes: 1048576)) {
-    Ok($text) => renderInvoice($text, centsOnly: $centsOnly),
+    Ok($text) => renderInvoice($text, format: $format),
     Err(IoFailure::TooLarge) => (false, "Invoice exceeds 1 MiB.\n"),
     Err(IoFailure::InvalidUtf8) => (false, "Invoice must be UTF-8.\n"),
     Err($error) => (false, "Could not read invoice.\n"),
@@ -25,3 +29,11 @@ if (!$ok) {
 }
 echo $message;
 return ExitStatus::Success;
+
+#[Pure]
+function outputFormat(Options $options): String
+{
+    if ($options->positionals->isEmpty()) { return $options->values['format'] ?? 'preview'; }
+    if ($options->positionals == ['cents'] && $options->values->isEmpty()) { return 'cents'; }
+    return '';
+}
