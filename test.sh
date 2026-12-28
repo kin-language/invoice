@@ -121,8 +121,26 @@ test -s build/denied.txt
 
 "${KIN:-kin}" build bin/archive.kin
 "${KIN:-kin}" build bin/latest.kin
+"${KIN:-kin}" build bin/save-receipt.kin
 out=$(mktemp -d build/export.XXXXXX)
 trap 'rm -rf "$out"' EXIT
+printf '\000\377\200\r\n' > "$out/scan"
+receipt="--allow-create-bytes=receipt=$out/receipt"
+./build/save-receipt --allow-stdin-bytes "$receipt" < "$out/scan" > "$out/stdout" 2> "$out/error"
+test ! -s "$out/stdout"
+test ! -s "$out/error"
+status=0
+printf 'replacement' | ./build/save-receipt --allow-stdin-bytes "$receipt" 2> "$out/error" || status=$?
+test "$status" -eq 1
+grep -q 'already exists' "$out/error"
+cmp "$out/scan" "$out/receipt"
+
+status=0
+head -c 1048577 /dev/zero | ./build/save-receipt --allow-stdin-bytes --allow-create-bytes=receipt="$out/oversized" 2> "$out/error" || status=$?
+test "$status" -eq 1
+grep -q 'exceeds 1 MiB' "$out/error"
+test ! -e "$out/oversized"
+
 printf '%s\n' "$invoice" | ./build/archive --allow-stdin --allow-create=archive="$out/archive.json"
 status=0
 printf '{}\n' | ./build/archive --allow-stdin --allow-create=archive="$out/archive.json" 2> "$out/error" || status=$?

@@ -4,6 +4,15 @@ Start with [bin/invoice.kin](bin/invoice.kin). It builds a two-item invoice, spl
 
 With `kin` and `blood` on your path, run `./test.sh` to build the commands, check the demo against [expected.txt](expected.txt) and test imports and exports. On Debian, install `g++`, `binutils` and `libre2-dev` for the native RE2 build.
 
+## Save a receipt attachment
+
+```sh
+kin build bin/save-receipt.kin
+./build/save-receipt --allow-stdin-bytes --allow-create-bytes=receipt=INV-007.pdf < scan.pdf
+```
+
+Use a trusted directory. The command saves 1 byte through 1 MiB exactly as received, without checking the file format. It creates the file atomically and never overwrites an existing receipt. Success is silent. Empty or oversized input and file errors exit 1. Missing or incorrect grants exit 2. Text grants cannot substitute for the two binary grants.
+
 ## Generate a public payment reference
 
 ```sh

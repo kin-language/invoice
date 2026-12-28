@@ -1,0 +1,22 @@
+use Kin\Cli\ExitStatus;
+use Kin\IO\File;
+use Kin\IO\Stderr;
+use Kin\IO\Stdin;
+
+#[Effects(Effect::StdinBytes, Effect::FileCreateBytes, Effect::Stderr)]
+$problem = match (Stdin::readBytes(maxBytes: 1048576)) {
+    Ok($data) => match ($data->isEmpty()) {
+        true => 'Receipt is empty.',
+        false => match (File::createBytes('receipt', $data, maxBytes: 1048576)) {
+            Ok($count) => '',
+            Err(WriteFailure::AlreadyExists) => 'Receipt already exists.',
+            Err($error) => 'Could not save receipt.',
+        },
+    },
+    Err(IoFailure::TooLarge) => 'Receipt exceeds 1 MiB.',
+    Err($error) => 'Could not read receipt.',
+};
+if ($problem != '') {
+    Stderr::write("{$problem}\n");
+    return ExitStatus::Failure;
+}
