@@ -22,7 +22,10 @@ use Kin\Http\Session;
 use Kin\Http\SessionReply;
 use function App\Billing\planSplit;
 
-enum Action { case Total; case View; case Split; case UseWords; case ResetStyle; }
+enum Action {
+    case Total; case View; case Split; case UseWords; case ResetStyle;
+    case Defaults; case SaveDefaults; case Rotate; case Destroy;
+}
 
 #[Json]
 #[Record]
@@ -167,12 +170,12 @@ function respond(Request $request, RouteMatch<Action> $hit, Int $defaultPayers):
 }
 
 #[Pure]
-function splitSession(Request $request, SplitDefaults $defaults): Result<SessionReply<SplitDefaults>, HttpFailure>
+function sessionReply(Request $request, RouteMatch<Action> $hit, SplitDefaults $defaults): Result<SessionReply<SplitDefaults>, HttpFailure>
 {
-    if ($request->method == Method::Get || $request->method == Method::Head) {
+    if ($hit->action == Action::Defaults) {
         return Ok(SessionReply::Keep(Response::json($defaults)?));
     }
-    if ($request->method == Method::Post) {
+    if ($hit->action == Action::SaveDefaults) {
         return match ($request->json<SplitDefaults>()) {
             Ok($next) => match ($next->payers >= 1 && $next->payers <= 999999999) {
                 true => Ok(SessionReply::Save(Response::json($next)?, $next)),
@@ -182,29 +185,29 @@ function splitSession(Request $request, SplitDefaults $defaults): Result<Session
             Err($failure) => Ok(SessionReply::Keep(Response::empty(400)?)),
         };
     }
-    if ($request->method == Method::Put) {
+    if ($hit->action == Action::Rotate) {
         return Ok(SessionReply::Rotate(Response::empty()?, $defaults));
     }
-    if ($request->method == Method::Delete) {
+    if ($hit->action == Action::Destroy) {
         return Ok(SessionReply::Destroy(Response::empty()?));
     }
-    $denied = Response::empty(405)?;
-    return Ok(SessionReply::Keep($denied->withHeader('Allow', 'GET, HEAD, POST, PUT, DELETE')?));
+    return Ok(SessionReply::Keep(respond($request, $hit, $defaults->payers)?));
 }
 
 #[Pure]
 function handle(Request $request, Router<Action> $router, Session<SplitDefaults> $session): Result<SessionReply<SplitDefaults>, HttpFailure>
 {
     $defaults = $session->value() ?? new SplitDefaults(4);
-    if ($request->url->encodedPath() == '/session') {
-        return splitSession($request, $defaults);
-    }
-    $response = $router->dispatch($request, fn ($req, $hit) => respond($req, $hit, $defaults->payers), middleware: [])?;
-    return Ok(SessionReply::Keep($response));
+    return $router->dispatchSession<SplitDefaults>($request,
+        fn ($req, $hit) => sessionReply($req, $hit, $defaults), middleware: []);
 }
 
 #[Effects(Effect::HttpsListen, Effect::Session)]
 return match (Router::create([
+    new Route(Method::Get, '/session', Action::Defaults),
+    new Route(Method::Post, '/session', Action::SaveDefaults),
+    new Route(Method::Put, '/session', Action::Rotate),
+    new Route(Method::Delete, '/session', Action::Destroy),
     new Route(Method::Get, '/split', Action::Split),
     new Route(Method::Put, '/preferences/split-words', Action::UseWords),
     new Route(Method::Delete, '/preferences/split-words', Action::ResetStyle),

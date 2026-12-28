@@ -34,15 +34,25 @@ This Linux example creates a one-day identity in memory outside the checkout. Op
 )
 ```
 
-In a second terminal in Invoice, run the printed `cert=...` line, then define this helper. It trusts the disposable certificate only for these requests and verifies the loopback IP. Stop the listener with Ctrl-C to remove the identity.
+In a second terminal in Invoice, run the printed `cert=...` line, then define these helpers with curl 7.84 or newer. They verify the loopback IP and keep a private cookie jar beside the disposable certificate. Stop the listener with Ctrl-C to remove both.
 
 ```sh
 base=https://127.0.0.1:8443
-invoice_curl() { curl --noproxy '*' --cacert "$cert" -H "Origin: $base" "$@"; }
+jar=$(mktemp "${cert%/*}/cookies.XXXXXXXX")
+invoice_curl() {
+    curl -qfsS --noproxy '*' --cacert "$cert" -b "$jar" -c "$jar" -H "Origin: $base" "$@"
+}
+invoice_write() (
+    token=$(invoice_curl -H 'X-CSRF-Token: Fetch' -o /dev/null -w '%header{x-csrf-token}' "$base/session") || exit 1
+    test -n "$token" || exit 1
+    printf 'X-CSRF-Token: %s\n' "$token" | invoice_curl -H @- "$@"
+)
 invoice_curl "$base/split"
 ```
 
-Every POST, PUT, PATCH and DELETE needs exactly one `Origin: https://127.0.0.1:8443` header, even on routes that never change session state. A missing or different origin returns 403. The helper sends this header. It does not authenticate the caller.
+Every POST, PUT, PATCH and DELETE needs exactly one `Origin: https://127.0.0.1:8443` and a CSRF proof, even for anonymous requests and empty bodies. `invoice_write` first sends `GET /session` with `X-CSRF-Token: Fetch`. It keeps the `__Host-csrf-invoice` nonce cookie and passes the returned token as a header through stdin for JSON and bodyless writes. Fetching alone creates no session.
+
+Fetch again after the first save, rotation, logout, expiry or restart. The helper fetches before every write and never retries a write. A missing or invalid proof or origin returns 403 before routing. These checks do not authenticate the caller.
 
 With a certificate your browser trusts, open [Split an invoice](https://127.0.0.1:8443/split). The demo splits 3,862 cents four ways: two people pay 966 cents and two pay 965. Change the total or payer count and select **Calculate split**. Use up to nine digits per field without leading zeros. Zero cents is valid, but you need at least one payer.
 
@@ -53,11 +63,10 @@ The [GET form](resources/views/invoices/split.kin.html) puts both fields in the 
 Use a dedicated cookie jar to try the one-day display preference. The first GET shows “One person pays 34 cents. 2 people pay 33 cents each.” After deletion, the same GET shows `1 × 34 cents + 2 × 33 cents`.
 
 ```sh
-jar=build/split.cookies
-invoice_curl -c "$jar" -X PUT "$base/preferences/split-words"
-invoice_curl -b "$jar" "$base/split?cents=100&payers=3"
-invoice_curl -b "$jar" -c "$jar" -X DELETE "$base/preferences/split-words"
-invoice_curl -b "$jar" "$base/split?cents=100&payers=3"
+invoice_write -X PUT "$base/preferences/split-words"
+invoice_curl "$base/split?cents=100&payers=3"
+invoice_write -X DELETE "$base/preferences/split-words"
+invoice_curl "$base/split?cents=100&payers=3"
 ```
 
 Only PUT and DELETE change the preference. Both set the `Secure` flag. The cookie contains only `invoice_split_style=words`, never amounts, payer counts or session data. Browsers share cookies across ports on the same host. The exact grants above restrict the listener, not the browser.
@@ -67,7 +76,7 @@ Only PUT and DELETE change the preference. Both set the `Secure` flag. The cooki
 Send two 245-cent pens with a 25-cent discount. Expect `465` followed by a newline.
 
 ```sh
-invoice_curl --json '{"items":[{"name":"Pen","unitCents":245,"quantity":2}],"discountCents":25}' "$base/total"
+invoice_write --json '{"items":[{"name":"Pen","unitCents":245,"quantity":2}],"discountCents":25}' "$base/total"
 ```
 
 Send the same invoice to `POST /invoice` for an HTML view. Open `build/invoice.html` in a browser to see the line totals after item discounts, the applied invoice discount, shipping and the total due.
@@ -77,12 +86,12 @@ Send the same invoice to `POST /invoice` for an HTML view. Open `build/invoice.h
 Rebuild the listener after editing a template. The binary embeds the templates. Only the TLS identity files are needed at startup.
 
 ```sh
-invoice_curl --json '{"items":[{"name":"Pen","unitCents":245,"quantity":2}],"discountCents":25}' "$base/invoice" -o build/invoice.html
+invoice_write --json '{"items":[{"name":"Pen","unitCents":245,"quantity":2}],"discountCents":25}' "$base/invoice" -o build/invoice.html
 ```
 
-Both POST routes read invoice fields only from the body with `$request->json<Invoice>()`. Query parameters cannot supply or override them. Send `Content-Type: application/json` with an optional UTF-8 charset. Missing or unsupported media types, including forms and `+json` types, return 415 for a nonempty body. Invalid invoices return 400. Bodies over 1 MiB return 413. Press Ctrl-C in the first terminal to stop the listener.
+Both POST routes read invoice fields only from the body with `$request->json<Invoice>()`. Query parameters cannot supply or override them. Send `Content-Type: application/json` with an optional UTF-8 charset. After CSRF validation, missing or unsupported media types, including forms and `+json` types, return 415 for a nonempty body. Invalid invoices return 400. Bodies over 1 MiB return 413.
 
-Kin’s `Router` matches the path before the method. An unknown path returns 404. `GET /total` returns 405 with `Allow: POST`.
+Kin’s `dispatchSession<SplitDefaults>` matches the path before the method and keeps session state on routing errors. An unknown path returns 404. `GET /total` returns 405 with `Allow: POST`.
 
 ### Remember a default payer count
 
@@ -91,14 +100,12 @@ Kin’s `Router` matches the path before the method. An unknown path returns 404
 ```sh
 (
     set -eu
-    jar=$(mktemp /dev/shm/invoice-cookies.XXXXXXXX)
-    trap 'rm -f "$jar"' EXIT
-    invoice_curl -c "$jar" --json '{"payers":3}' "$base/session"
-    invoice_curl -b "$jar" "$base/split?cents=465"
-    invoice_curl -b "$jar" -c "$jar" -X PUT "$base/session"
-    invoice_curl -b "$jar" "$base/session"
-    invoice_curl -b "$jar" -c "$jar" -X DELETE "$base/session"
-    invoice_curl -b "$jar" "$base/session"
+    invoice_write --json '{"payers":3}' "$base/session"
+    invoice_curl "$base/split?cents=465"
+    invoice_write -X PUT "$base/session"
+    invoice_curl "$base/session"
+    invoice_write -X DELETE "$base/session"
+    invoice_curl "$base/session"
 )
 ```
 
