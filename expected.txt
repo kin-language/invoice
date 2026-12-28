@@ -67,6 +67,12 @@ PEN unit price: 245 cents
 PEN not found
 Duplicate SKU at indexes 1 and 3
 
+Catalog by unit price
+Pen: 245 cents
+Eraser: 245 cents
+Sketchpad: 650 cents
+Notebook: 1299 cents
+
 JSON import
 {"items":[{"name":"Pen","unitCents":245,"quantity":1,"discountCents":0}],"discountCents":25,"shipping":null}
 Imported total: 220 cents

@@ -6,6 +6,8 @@ The [billing code](src/Billing) lives in the `App\Billing` namespace. Kin reads 
 
 The catalog uses `keyBy()` because each SKU must identify one product. A second `PEN` at index 3 conflicts with the original at index 1. Kin reports both zero-based indexes and rejects the catalog instead of overwriting the price.
 
+`sortBy()` creates a price list without changing the source catalog. The pen and eraser both cost 245 cents, so they appear in their original order, pen first.
+
 The JSON import example decodes an `Invoice` and its `LineItem` records, then prints the full JSON and the calculated total. A 245-cent pen with a 25-cent invoice discount totals 220 cents. Omit `quantity` to use 1. Quoting `unitCents` as `"245"` instead of `245` rejects the invoice and identifies `/items/0/unitCents`.
 
 [`SplitRequest`](src/Billing/SplitRequest.kin) uses `#[Validate]` to require at least one payer. Both `create()` and `with()` return a `Result`. The example rejects a zero-payer update, then uses the original request to split the same amount two ways. Creating a request with −1 payers fails the same check.

@@ -164,6 +164,14 @@ foreach ([$catalog, [], $catalog->append(new LineItem('PEN: Gel pen', 325))] as 
     };
 }
 
+echo "\nCatalog by unit price\n";
+$products = $catalog->append(new LineItem('ERASER: Eraser', 245));
+$byPrice = $products->sortBy(fn ($product) => $product->unitCents);
+foreach ($byPrice as $product) {
+    readonly (_, $name) = $product->catalogParts();
+    echo row($name, $product->unitCents);
+}
+
 echo "\nJSON import\n";
 foreach ([
     '{"discountCents":25,"items":[{"name":"Pen","unitCents":245}]}',
