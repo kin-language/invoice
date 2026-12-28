@@ -199,7 +199,7 @@ The [payment deadline](src/Billing/helpers.kin) falls one calendar month after i
 
 The payment link lasts 30 minutes. `Instant::parse()` reads the explicit `+01:00` offset, so the send time is 23:45:00.125 UTC on February 28. Adding a `Duration` of 1,800 seconds gives 00:15:00.125 UTC on February 29. Expiring the link leaves the invoice deadline unchanged.
 
-The payment preview builds a URL without making a network request. `appendSegment()` keeps the invoice number in one path segment. `Query::fromFields()` takes the calculated cents and original send time, encoding the `+` in `+01:00` as `%2B`. These fields are editable previews. A payment service should look up the amount and expiry from its own records.
+The offline preview and `check-payment-link` share the named route `invoices.show` (`/invoices/{id}`). `Router::url()` fills the `id` segment and uses the fixed `https://pay.example` origin. Only the preview adds a query. `Query::fromFields()` takes the calculated cents and original send time, encoding the `+` in `+01:00` as `%2B`. These fields are editable previews. A payment service should look up the amount and expiry from its own records.
 
 The [offline HTTP preview](src/Billing/helpers.kin) builds a `HEAD` request for that URL and a simulated `200` response with no body. It reads `Cache-Control: no-store` using a lowercase header lookup. Kin validates both records locally. The status does not establish that the link is live or that anyone paid.
 

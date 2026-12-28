@@ -3,11 +3,11 @@ use Kin\Http\Client;
 use Kin\Http\Method;
 use Kin\Http\Request;
 use Kin\Http\Response;
-use Kin\Http\Url;
 use Kin\IO\Stderr;
+use function App\Billing\paymentLink;
 
 #[Effects(Effect::HttpSend, Effect::Stdout, Effect::Stderr)]
-?Request $request = match (Url::parse('https://pay.example/invoices/INV-007')) {
+?Request $request = match (paymentLink('INV-007')) {
     Ok($url) => match (Request::create(Method::Head, $url)) {
         Ok($head) => $head,
         Err($failure) => null,
