@@ -1,0 +1,32 @@
+use Kin\Cli\ExitStatus;
+use Kin\Http\Client;
+use Kin\Http\Method;
+use Kin\Http\Request;
+use Kin\Http\Response;
+use Kin\Http\Url;
+use Kin\IO\Stderr;
+
+#[Effects(Effect::HttpSend, Effect::Stdout, Effect::Stderr)]
+?Request $request = match (Url::parse('https://pay.example/invoices/INV-007')) {
+    Ok($url) => match (Request::create(Method::Head, $url)) {
+        Ok($head) => $head,
+        Err($failure) => null,
+    },
+    Err($failure) => null,
+};
+if ($request == null) {
+    Stderr::write("Invalid payment link.\n");
+    return ExitStatus::Failure;
+}
+
+?Response $response = match (Client::send($request, method: Method::Head,
+    origin: 'https://pay.example', timeoutMs: 3000, maxResponseBytes: 1024)) {
+    Ok($reply) => $reply,
+    Err($failure) => null,
+};
+if ($response == null) {
+    Stderr::write("Could not check payment link.\n");
+    return ExitStatus::Failure;
+}
+echo "HTTP {$response->status->code}\n";
+if (!$response->status->successful()) { return ExitStatus::Failure; }

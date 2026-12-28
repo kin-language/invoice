@@ -4,6 +4,19 @@ Start with [bin/invoice.kin](bin/invoice.kin). It builds a two-item invoice, spl
 
 With `kin` and `blood` on your path, run `./test.sh` to build the commands, check the demo against [expected.txt](expected.txt) and test imports and exports. On Debian, install `g++`, `binutils` and `libre2-dev` for the native RE2 build and `openssl` for disposable test keys.
 
+## Inspect an optional HTTPS link check
+
+The default demo stays offline. Only `check-payment-link` can send a request. It builds a `HEAD` request for `https://pay.example/invoices/INV-007` without credentials, a body or query fields. The reserved `.example` destination has no live payment service.
+
+Inspect the policy and build without sending anything. This command and the full test suite require libcurl with HTTPS and asynchronous DNS (`libcurl4-openssl-dev` on Debian).
+
+```sh
+kin permissions bin/check-payment-link.kin
+kin build bin/check-payment-link.kin
+```
+
+The exact grant `--allow-http=HEAD@https://pay.example` permits `HEAD` on **all paths** at that origin. Granting it allows a network attempt with a three-second timeout and a 1 KiB response body limit. The command prints the HTTP status and exits 0 only for 2xx. It does not follow redirects or confirm payment. The tests never supply the matching grant.
+
 ## Try a reviewer password check
 
 This standalone Argon2id example uses a disposable synthetic password. It does not restrict access to any invoice command or approve an invoice.

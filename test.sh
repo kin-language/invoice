@@ -5,6 +5,16 @@ cd "$(dirname "$0")"
 ./build/invoice > build/actual.txt
 diff -u expected.txt build/actual.txt
 
+"${KIN:-kin}" build bin/check-payment-link.kin
+# Exercise launch checks offline. Never grant the requested method and origin.
+for grant in --allow-http=GET@https://pay.example --allow-http=HEAD@https://other.example; do
+    status=0
+    ./build/check-payment-link "$grant" > build/link.txt 2> build/link.err || status=$?
+    test "$status" -eq 2
+    test ! -s build/link.txt
+    test -s build/link.err
+done
+
 "${KIN:-kin}" build bin/payment-reference.kin
 ./build/payment-reference --allow-random > build/reference.txt 2> build/reference.err
 test ! -s build/reference.err
