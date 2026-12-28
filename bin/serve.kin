@@ -1,5 +1,7 @@
 use App\Billing\Invoice;
 use Kin\Cli\ExitStatus;
+use Kin\Html\Html;
+use Kin\Html\HtmlFailure;
 use Kin\Http\HttpFailure;
 use Kin\Http\InputFailure;
 use Kin\Http\Method;
@@ -11,7 +13,7 @@ use Kin\Http\RouteMatch;
 use Kin\Http\Router;
 use Kin\Http\Server;
 
-enum Action { case Total; }
+enum Action { case Total; case View; }
 
 final class NoStore implements Middleware
 {
@@ -36,13 +38,32 @@ function invoiceTotal(Invoice $invoice): Result<Response, HttpFailure>
 }
 
 #[Pure]
+function invoiceView(Invoice $invoice): Result<Html, HtmlFailure>
+{
+    MutableList<Html> $lines = [];
+    foreach ($invoice->items as $item) {
+        $lines[] = Html::render('<li><strong>{{ name }}</strong> × {{ quantity }}: {{ cents }} cents</li>',
+            name: $item->name, quantity: $item->quantity, cents: $item->total())?;
+    }
+    $due = $invoice->total();
+    $discount = $invoice->total(applyInvoiceDiscount: false) - $due;
+    return Html::render('<h1>Invoice</h1><ul>{{ lines }}</ul><p>Invoice discount: {{ discount }} cents<br>Shipping: {{ shipping }} cents</p><h2>Total due: {{ due }} cents</h2>',
+        lines: $lines->freeze(), discount: $discount, shipping: $invoice->shipping?->total() ?? 0, due: $due);
+}
+
+#[Pure]
 function respond(Request $request, RouteMatch<Action> $hit): Result<Response, HttpFailure>
 {
-    return match ($hit->action) {
-        Action::Total => match ($request->json<Invoice>()) {
-            Ok($invoice) => invoiceTotal($invoice),
-            Err(InputFailure::UnsupportedMediaType) => Response::empty(415),
-            Err($failure) => Response::empty(400),
+    return match ($request->json<Invoice>()) {
+        Err(InputFailure::UnsupportedMediaType) => Response::empty(415),
+        Err($failure) => Response::empty(400),
+        Ok($invoice) => match ($hit->action) {
+            Action::Total => invoiceTotal($invoice),
+            Action::View => match (invoiceView($invoice)) {
+                Ok($html) => Response::html($html),
+                Err(HtmlFailure::InvalidText) => Response::empty(400),
+                Err($failure) => Response::empty(500),
+            },
         },
     };
 }
@@ -56,6 +77,7 @@ function handle(Request $request, Router<Action> $router): Result<Response, Http
 #[Effects(Effect::HttpListen)]
 return match (Router::create([
     new Route(Method::Post, '/total', Action::Total),
+    new Route(Method::Post, '/invoice', Action::View),
 ])) {
     Err($failure) => ExitStatus::Failure,
     Ok($table) => match (Server::serve(handle(...), router: $table, listen: '127.0.0.1:8080',
