@@ -23,7 +23,9 @@ In a second terminal, send two 245-cent pens with a 25-cent discount. Expect `46
 curl --noproxy '*' --json '{"items":[{"name":"Pen","unitCents":245,"quantity":2}],"discountCents":25}' http://127.0.0.1:8080/total
 ```
 
-Send the same invoice to `POST /invoice` for an HTML view. Open `build/invoice.html` in a browser to see the line totals after item discounts, the applied invoice discount, shipping and the total due. `Html::render()` escapes item names in named slots and inserts the list of typed rows into the view. `Response::html()` serves it as UTF-8 HTML.
+Send the same invoice to `POST /invoice` for an HTML view. Open `build/invoice.html` in a browser to see the line totals after item discounts, the applied invoice discount, shipping and the total due.
+
+`Html::render()` escapes item names in each row. `Html::view('invoices.show', ...)` passes the typed rows and totals to [the invoice template](resources/views/invoices/show.kin.html). `Response::html()` serves the result as UTF-8 HTML. Rebuild the listener after editing the template. The binary embeds it and needs no file access at runtime.
 
 ```sh
 curl --noproxy '*' --json '{"items":[{"name":"Pen","unitCents":245,"quantity":2}],"discountCents":25}' http://127.0.0.1:8080/invoice -o build/invoice.html
