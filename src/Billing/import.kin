@@ -1,0 +1,30 @@
+namespace App\Billing;
+
+use Kin\Cli\OptionKind;
+use Kin\Cli\Options;
+
+#[Pure]
+function outputFormat(List<String> $args): ?String
+{
+    ?Options $options = match (Options::parse($args, ['format' => OptionKind::Value])) {
+        Ok($parsed) => $parsed,
+        Err($error) => null,
+    };
+    if ($options == null) { return null; }
+    if ($options->positionals == ['cents'] && $options->values->isEmpty()) { return 'cents'; }
+    if (!$options->positionals->isEmpty()) { return null; }
+    $format = $options->values['format'] ?? 'preview';
+    if ($format == 'preview' || $format == 'json' || $format == 'cents') { return $format; }
+    return null;
+}
+
+#[Pure]
+function importInvoice(Result<String, IoFailure> $input, String $format): (Bool, String)
+{
+    return match ($input) {
+        Ok($text) => renderInvoice($text, format: $format),
+        Err(IoFailure::TooLarge) => (false, "Invoice exceeds 1 MiB.\n"),
+        Err(IoFailure::InvalidUtf8) => (false, "Invoice must be UTF-8.\n"),
+        Err($error) => (false, "Could not read invoice.\n"),
+    };
+}

@@ -44,4 +44,15 @@ printf '%s\n' "$invoice" | ./build/import > build/import.txt 2> build/denied.txt
 test "$status" -eq 2
 test ! -s build/import.txt
 grep -q -- '--allow-stdin' build/denied.txt
+
+"${KIN:-kin}" build bin/import-file.kin
+./build/import-file --allow-read=invoice=build/normalized.json -- --format=cents > build/import.txt 2> build/import.err
+test ! -s build/import.err
+printf '465\n' | diff -u - build/import.txt
+
+status=0
+./build/import-file > build/import.txt 2> build/denied.txt || status=$?
+test "$status" -eq 2
+test ! -s build/import.txt
+test -s build/denied.txt
 cat build/actual.txt

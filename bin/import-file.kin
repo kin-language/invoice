@@ -1,0 +1,21 @@
+use Kin\IO\File;
+use Kin\IO\Stderr;
+use Kin\Cli\Args;
+use Kin\Cli\ExitStatus;
+use function App\Billing\importInvoice;
+use function App\Billing\outputFormat;
+
+#[Effects(Effect::Args, Effect::FileRead, Effect::Stdout, Effect::Stderr)]
+$format = outputFormat(Args::all());
+if ($format == null) {
+    Stderr::write("Usage: import-file --allow-read=invoice=PATH [-- --format=preview|json|cents]\n");
+    return ExitStatus::Usage;
+}
+
+($ok, $message) = importInvoice(File::readText('invoice', maxBytes: 1048576), $format);
+if (!$ok) {
+    Stderr::write($message);
+    return ExitStatus::Failure;
+}
+echo $message;
+return ExitStatus::Success;

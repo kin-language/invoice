@@ -2,7 +2,7 @@
 
 Start with [bin/invoice.kin](bin/invoice.kin). It builds a two-item invoice, splits 3,862 cents among payers and compares two rounding policies on the same discount quote.
 
-With `kin` and `blood` on your path, run `./test.sh` to build both commands, check the demo against [expected.txt](expected.txt) and test piped input. On Debian, install `g++`, `binutils` and `libre2-dev` for the native RE2 build.
+With `kin` and `blood` on your path, run `./test.sh` to build all three commands, check the demo against [expected.txt](expected.txt) and test piped and file input. On Debian, install `g++`, `binutils` and `libre2-dev` for the native RE2 build.
 
 ## Pipe in an invoice
 
@@ -24,6 +24,16 @@ printf '%s\n' '{"items":[{"name":"Pen","unitCents":245,"quantity":2}],"discountC
 The original `--allow-stdin -- cents` shorthand still works. Use either the shorthand or one `--format=value` option. Invalid or conflicting options print usage to stderr and exit with status 2.
 
 Invalid input or a failed read produces a diagnostic on stderr, leaves stdout empty and exits with status 1. Without `--allow-stdin`, Kin exits with status 2 before reading input. Run `kin permissions bin/import.kin` to inspect its effects. The original `./build/invoice` demo needs no input or flag.
+
+## Read a saved invoice
+
+`import-file` accepts the same formats and 1 MiB limit without requesting stdin. Grant the input named `invoice` a trusted regular file. After `./test.sh`, this example reads the saved invoice and prints `465`:
+
+```sh
+./build/import-file --allow-read=invoice=build/normalized.json -- --format=cents
+```
+
+To build just this command, run `kin build bin/import-file.kin`. Replace `build/normalized.json` with your file path, relative to the launch directory or absolute. A missing or incorrect grant exits with status 2. Invalid invoice data exits with status 1.
 
 ## What the demo covers
 
