@@ -1,0 +1,13 @@
+namespace App\Billing;
+
+#[Pure]
+function writeProblem(Result<Int, WriteFailure> $result): String
+{
+    return match ($result) {
+        Ok($bytes) => '',
+        Err(WriteFailure::AlreadyExists) => "Invoice archive already exists.\n",
+        Err(WriteFailure::TooLarge) => "Normalized invoice exceeds 1 MiB.\n",
+        Err(WriteFailure::AlreadyWritten) => "Invoice write already attempted.\n",
+        Err(WriteFailure::WriteFailed) => "Could not save invoice.\n",
+    };
+}

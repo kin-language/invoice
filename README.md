@@ -2,7 +2,7 @@
 
 Start with [bin/invoice.kin](bin/invoice.kin). It builds a two-item invoice, splits 3,862 cents among payers and compares two rounding policies on the same discount quote.
 
-With `kin` and `blood` on your path, run `./test.sh` to build all three commands, check the demo against [expected.txt](expected.txt) and test piped and file input. On Debian, install `g++`, `binutils` and `libre2-dev` for the native RE2 build.
+With `kin` and `blood` on your path, run `./test.sh` to build the commands, check the demo against [expected.txt](expected.txt) and test imports and exports. On Debian, install `g++`, `binutils` and `libre2-dev` for the native RE2 build.
 
 ## Pipe in an invoice
 
@@ -34,6 +34,18 @@ Invalid input or a failed read produces a diagnostic on stderr, leaves stdout em
 ```
 
 To build just this command, run `kin build bin/import-file.kin`. Replace `build/normalized.json` with your file path, relative to the launch directory or absolute. A missing or incorrect grant exits with status 2. Invalid invoice data exits with status 1.
+
+## Save an invoice atomically
+
+Both export commands read one invoice from stdin and save normalized JSON with defaults. `archive` creates a new file and refuses to overwrite it. `latest` creates or atomically replaces the destination. Try both in a fresh directory after `./test.sh`:
+
+```sh
+out=$(mktemp -d build/invoices.XXXXXX)
+./build/archive --allow-stdin --allow-create=archive="$out/007.json" < build/normalized.json
+./build/latest --allow-stdin --allow-replace=latest="$out/latest.json" < "$out/007.json"
+```
+
+Use a trusted directory. The two grants are not interchangeable. Success is silent. Invalid invoices, input or output over 1 MiB, and write failures exit with status 1. Missing or incorrect grants exit with status 2. The demo and import commands need no write grants.
 
 ## What the demo covers
 

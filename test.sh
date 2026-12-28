@@ -55,4 +55,30 @@ status=0
 test "$status" -eq 2
 test ! -s build/import.txt
 test -s build/denied.txt
+
+"${KIN:-kin}" build bin/archive.kin
+"${KIN:-kin}" build bin/latest.kin
+out=$(mktemp -d build/export.XXXXXX)
+trap 'rm -rf "$out"' EXIT
+printf '%s\n' "$invoice" | ./build/archive --allow-stdin --allow-create=archive="$out/archive.json"
+status=0
+printf '{}\n' | ./build/archive --allow-stdin --allow-create=archive="$out/archive.json" 2> "$out/error" || status=$?
+test "$status" -eq 1
+grep -q 'already exists' "$out/error"
+diff -u build/normalized.json "$out/archive.json"
+
+printf '{}\n' | ./build/latest --allow-stdin --allow-replace=latest="$out/latest.json"
+./build/latest --allow-stdin --allow-replace=latest="$out/latest.json" < "$out/archive.json"
+status=0
+printf 'bad input\n' | ./build/latest --allow-stdin --allow-replace=latest="$out/latest.json" 2> "$out/error" || status=$?
+test "$status" -eq 1
+diff -u build/normalized.json "$out/latest.json"
+
+for command in archive latest; do
+    status=0
+    ./build/"$command" --allow-stdin < build/normalized.json > "$out/stdout" 2> "$out/error" || status=$?
+    test "$status" -eq 2
+    test ! -s "$out/stdout"
+    test -s "$out/error"
+done
 cat build/actual.txt

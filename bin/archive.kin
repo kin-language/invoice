@@ -1,0 +1,18 @@
+use Kin\Cli\ExitStatus;
+use Kin\IO\File;
+use Kin\IO\Stderr;
+use Kin\IO\Stdin;
+use function App\Billing\importInvoice;
+use function App\Billing\writeProblem;
+
+#[Effects(Effect::Stdin, Effect::FileCreate, Effect::Stderr)]
+($ok, $json) = importInvoice(Stdin::readText(maxBytes: 1048576), format: 'json');
+if (!$ok) {
+    Stderr::write($json);
+    return ExitStatus::Failure;
+}
+$problem = writeProblem(File::createText('archive', $json, maxBytes: 1048576));
+if ($problem != '') {
+    Stderr::write($problem);
+    return ExitStatus::Failure;
+}
