@@ -17,6 +17,7 @@ use function App\Billing\paymentLink;
 use function App\Billing\paymentLinkExpiry;
 use function App\Billing\paymentStatus;
 use function App\Billing\paymentsFor;
+use function App\Billing\previewPaymentLink;
 use function App\Billing\receivedAmount;
 use function App\Billing\renderInvoice;
 use function App\Billing\row;
@@ -62,7 +63,10 @@ $details = Query::fromFields([
 ]);
 echo match ($details) {
     Ok($query) => match (paymentLink('INV-007', $query)) {
-        Ok($url) => 'Payment preview: ' . $url->toString() . "\n",
+        Ok($url) => match (previewPaymentLink($url)) {
+            Ok($preview) => $preview,
+            Err($failure) => "Invalid HTTP preview.\n",
+        },
         Err($failure) => "Invalid payment URL.\n",
     },
     Err($failure) => "Invalid payment details.\n",

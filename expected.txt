@@ -8,6 +8,7 @@ Total due: 3862 cents
 Issued 2024-01-31, payable by 2024-02-29 at 17:00:00
 Payment link sent 2024-02-29T00:45:00.125+01:00, expires 2024-02-29T00:15:00.125Z
 Payment preview: https://pay.example/invoices/INV-007?cents=3862&sent=2024-02-29T00%3A45%3A00.125%2B01%3A00
+Offline HEAD -> 200 (Cache-Control: no-store)
 
 Split across 4 payers
 Payer 1: 966 cents

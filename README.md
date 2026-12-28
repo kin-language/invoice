@@ -155,6 +155,8 @@ The payment link lasts 30 minutes. `Instant::parse()` reads the explicit `+01:00
 
 The payment preview builds a URL without making a network request. `appendSegment()` keeps the invoice number in one path segment. `Query::fromFields()` takes the calculated cents and original send time, encoding the `+` in `+01:00` as `%2B`. These fields are editable previews. A payment service should look up the amount and expiry from its own records.
 
+The [offline HTTP preview](src/Billing/helpers.kin) builds a `HEAD` request for that URL and a simulated `200` response with no body. It reads `Cache-Control: no-store` using a lowercase header lookup. Kin validates both records locally. The status does not establish that the link is live or that anyone paid.
+
 The catalog uses `keyBy()` because each SKU must identify one product. A second `PEN` at index 3 conflicts with the original at index 1. Kin reports both zero-based indexes and rejects the catalog instead of overwriting the price.
 
 `sortBy()` creates a price list without changing the source catalog. The pen and eraser both cost 245 cents, so they appear in their original order, pen first.

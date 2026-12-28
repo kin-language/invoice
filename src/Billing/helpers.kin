@@ -1,6 +1,12 @@
 namespace App\Billing;
 
+use Kin\Http\Header;
+use Kin\Http\HttpFailure;
+use Kin\Http\Method;
 use Kin\Http\Query;
+use Kin\Http\Request;
+use Kin\Http\Response;
+use Kin\Http\Status;
 use Kin\Http\Url;
 use Kin\Http\UrlFailure;
 use Kin\Time\Date;
@@ -24,6 +30,20 @@ function paymentLink(String $invoice, Query $details): Result<Url, UrlFailure>
     $base = Url::parse('https://pay.example/invoices')?;
     $link = $base->appendSegment($invoice)?;
     return $link->withQuery($details);
+}
+
+#[Pure]
+function previewPaymentLink(Url $url): Result<String, HttpFailure>
+{
+    $request = Request::create(Method::Head, $url)?;
+    $status = Status::create(200)?;
+    $response = Response::create($status, headers: [
+        new Header('Cache-Control', 'no-store'),
+    ])?;
+    $cache = $response->singleHeader('cache-control')? ?? 'unspecified';
+    $method = $request->method->value;
+    $code = $response->status->code;
+    return Ok('Payment preview: ' . $request->url->toString() . "\nOffline {$method} -> {$code} (Cache-Control: {$cache})\n");
 }
 
 #[Pure]
