@@ -62,6 +62,11 @@ Discount cleared: 3987 cents
 VIP: 3887 cents
 Unknown code: 4387 cents
 
+Catalog lookup
+PEN unit price: 245 cents
+PEN not found
+Duplicate SKU at indexes 1 and 3
+
 JSON import
 {"items":[{"name":"Pen","unitCents":245,"quantity":1,"discountCents":0}],"discountCents":25,"shipping":null}
 Imported total: 220 cents

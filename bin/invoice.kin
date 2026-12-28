@@ -138,7 +138,8 @@ echo row('Line cap', $order->with(items: [$book->with(discountCents: 4000), $pen
 echo row('Invoice cap', $sale->with(discountCents: 5000)->total());
 echo row('Empty', (new Invoice())->total());
 echo row('Single pen', (new LineItem('Pen', 245))->total());
-echo row('PEN coupon', (new LineItem('PEN: Pen', 245))->withCatalogDiscount($lineDiscounts)->total());
+$catalogPen = new LineItem('PEN: Pen', 245);
+echo row('PEN coupon', $catalogPen->withCatalogDiscount($lineDiscounts)->total());
 echo row('Zero quantity', (new LineItem('Pen', 245, quantity: 0))->total());
 $shipped = $sale->with(shipping: new LineItem('Delivery', 350));
 echo row('With shipping', $shipped->total());
@@ -147,6 +148,21 @@ echo row('Discount retained', $sale->updateCoupon([], $invoiceDiscounts)->total(
 echo row('Discount cleared', $sale->updateCoupon(['coupon' => null], $invoiceDiscounts)->total());
 echo row('VIP', $order->updateCoupon(['coupon' => 'VIP'], $invoiceDiscounts)->total());
 echo row('Unknown code', $order->updateCoupon(['coupon' => 'EXPIRED'], $invoiceDiscounts)->total());
+
+echo "\nCatalog lookup\n";
+$catalog = [$book, $catalogPen, new LineItem('PAD: Sketchpad', 650)];
+foreach ([$catalog, [], $catalog->append(new LineItem('PEN: Gel pen', 325))] as $products) {
+    echo match ($products->keyBy(fn ($product) {
+        readonly ($sku, _) = $product->catalogParts();
+        return $sku;
+    })) {
+        Ok($index) => match ($index['PEN']) {
+            Some($product) => row('PEN unit price', $product->unitCents),
+            None => "PEN not found\n",
+        },
+        Err(IndexFailure::DuplicateKey($first, $duplicate)) => "Duplicate SKU at indexes {$first} and {$duplicate}\n",
+    };
+}
 
 echo "\nJSON import\n";
 foreach ([
