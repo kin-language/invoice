@@ -23,9 +23,9 @@ In a second terminal, send two 245-cent pens with a 25-cent discount. Expect `46
 curl --noproxy '*' --json '{"items":[{"name":"Pen","unitCents":245,"quantity":2}],"discountCents":25}' http://127.0.0.1:8080/total
 ```
 
-`POST /total` accepts up to 1 MiB of UTF-8 invoice JSON. Oversized bodies return 413. Press Ctrl-C in the first terminal to stop the listener.
+`POST /total` reads invoice fields only from the body with `$request->json<Invoice>()`. Query parameters cannot supply or override them. Send `Content-Type: application/json` with an optional UTF-8 charset. Missing or unsupported media types, including forms and `+json` types, return 415 for a nonempty body. Invalid invoices return 400. Bodies over 1 MiB return 413. Press Ctrl-C in the first terminal to stop the listener.
 
-Kin’s `Router` matches the path before the method. An unknown path returns 404. `GET /total` returns 405 with `Allow: POST`. Only a matched route runs the `NoStore` middleware, which adds `Cache-Control: no-store` to both successful totals and 400 responses for invalid invoices.
+Kin’s `Router` matches the path before the method. An unknown path returns 404. `GET /total` returns 405 with `Allow: POST`. Only a matched route runs the `NoStore` middleware, which sets `Cache-Control: no-store` on totals and input errors.
 
 ## Inspect an optional HTTPS link check
 
@@ -201,7 +201,7 @@ The [payment deadline](src/Billing/helpers.kin) falls one calendar month after i
 
 The payment link lasts 30 minutes. `Instant::parse()` reads the explicit `+01:00` offset, so the send time is 23:45:00.125 UTC on February 28. Adding a `Duration` of 1,800 seconds gives 00:15:00.125 UTC on February 29. Expiring the link leaves the invoice deadline unchanged.
 
-The offline preview and `check-payment-link` share the named route `invoices.show` (`/invoices/{id}`). `Router::url()` fills the `id` segment and uses the fixed `https://pay.example` origin. Only the preview adds a query. `Query::fromFields()` takes the calculated cents and original send time, encoding the `+` in `+01:00` as `%2B`. These fields are editable previews. A payment service should look up the amount and expiry from its own records.
+The offline preview and `check-payment-link` share the named route `invoices.show` (`/invoices/{id}`). `Router::url()` fills the `id` segment and uses the fixed `https://pay.example` origin. Only the preview adds a query. `Query::fromFields()` takes the calculated cents and original send time, encoding the `+` in `+01:00` as `%2B`. The preview reads the fields back with `$request->query()` and shows 400 if they differ from the originals. These fields are editable previews. A payment service should look up the amount and expiry from its own records.
 
 The [offline HTTP preview](src/Billing/helpers.kin) builds a `HEAD` request for that URL and a simulated `200` response with no body. It reads `Cache-Control: no-store` using a lowercase header lookup. Kin validates both records locally. The status does not establish that the link is live or that anyone paid.
 

@@ -42,10 +42,14 @@ function paymentLink(String $invoice, ?Query $details = null): Result<Url, LinkF
 }
 
 #[Pure]
-function previewPaymentLink(Url $url): Result<String, HttpFailure>
+function previewPaymentLink(Url $url, Query $details): Result<String, HttpFailure>
 {
     $request = Request::create(Method::Head, $url)?;
-    $status = Status::create(200)?;
+    $matches = match ($request->query()) {
+        Ok($query) => $query->fields() == $details->fields(),
+        Err($failure) => false,
+    };
+    $status = Status::create(match ($matches) { true => 200, false => 400 })?;
     $response = Response::create($status, headers: [
         new Header('Cache-Control', 'no-store'),
     ])?;

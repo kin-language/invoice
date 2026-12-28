@@ -63,7 +63,7 @@ $details = Query::fromFields([
 ]);
 echo match ($details) {
     Ok($query) => match (paymentLink('INV-007', $query)) {
-        Ok($url) => match (previewPaymentLink($url)) {
+        Ok($url) => match (previewPaymentLink($url, $query)) {
             Ok($preview) => $preview,
             Err($failure) => "Invalid HTTP preview.\n",
         },

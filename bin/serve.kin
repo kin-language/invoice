@@ -1,7 +1,9 @@
+use App\Billing\Invoice;
 use Kin\Binary\Bytes;
 use Kin\Cli\ExitStatus;
 use Kin\Http\Header;
 use Kin\Http\HttpFailure;
+use Kin\Http\InputFailure;
 use Kin\Http\Method;
 use Kin\Http\Middleware;
 use Kin\Http\Request;
@@ -11,7 +13,6 @@ use Kin\Http\RouteMatch;
 use Kin\Http\Router;
 use Kin\Http\Server;
 use Kin\Http\Status;
-use function App\Billing\previewInvoice;
 
 enum Action { case Total; }
 
@@ -31,18 +32,10 @@ final class NoStore implements Middleware
 }
 
 #[Pure]
-function invoiceTotal(?Bytes $body): Result<Response, HttpFailure>
+function invoiceTotal(Invoice $invoice): Result<Response, HttpFailure>
 {
-    if ($body == null) { return Response::create(Status::create(400)?); }
-    ?String $total = match ($body->toUtf8()) {
-        Ok($text) => match (previewInvoice($text, format: 'cents')) {
-            Ok($cents) => $cents,
-            Err($failure) => null,
-        },
-        Err($failure) => null,
-    };
-    if ($total == null) { return Response::create(Status::create(400)?); }
-    return match (Bytes::fromUtf8($total)) {
+    $total = $invoice->total();
+    return match (Bytes::fromUtf8("{$total}\n")) {
         Ok($bytes) => Response::create(Status::create(200)?, headers: [
             new Header('Content-Type', 'text/plain; charset=utf-8'),
         ], body: $bytes),
@@ -54,7 +47,11 @@ function invoiceTotal(?Bytes $body): Result<Response, HttpFailure>
 function respond(Request $request, RouteMatch<Action> $hit): Result<Response, HttpFailure>
 {
     return match ($hit->action) {
-        Action::Total => invoiceTotal($request->body),
+        Action::Total => match ($request->json<Invoice>()) {
+            Ok($invoice) => invoiceTotal($invoice),
+            Err(InputFailure::UnsupportedMediaType) => Response::create(Status::create(415)?),
+            Err($failure) => Response::create(Status::create(400)?),
+        },
     };
 }
 
