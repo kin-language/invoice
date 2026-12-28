@@ -1,5 +1,8 @@
 namespace App\Billing;
 
+use Kin\Http\Query;
+use Kin\Http\Url;
+use Kin\Http\UrlFailure;
 use Kin\Time\Date;
 use Kin\Time\Duration;
 use Kin\Time\Instant;
@@ -13,6 +16,14 @@ function paymentDeadline(String $issued, String $cutoff): Result<String, TimeFai
     $due = $start->plusMonthsClamped(1)?;
     $time = TimeOfDay::parse($cutoff)?;
     return Ok($due->toIso() . ' at ' . $time->toIso());
+}
+
+#[Pure]
+function paymentLink(String $invoice, Query $details): Result<Url, UrlFailure>
+{
+    $base = Url::parse('https://pay.example/invoices')?;
+    $link = $base->appendSegment($invoice)?;
+    return $link->withQuery($details);
 }
 
 #[Pure]

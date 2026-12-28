@@ -153,6 +153,8 @@ The [payment deadline](src/Billing/helpers.kin) falls one calendar month after i
 
 The payment link lasts 30 minutes. `Instant::parse()` reads the explicit `+01:00` offset, so the send time is 23:45:00.125 UTC on February 28. Adding a `Duration` of 1,800 seconds gives 00:15:00.125 UTC on February 29. Expiring the link leaves the invoice deadline unchanged.
 
+The payment preview builds a URL without making a network request. `appendSegment()` keeps the invoice number in one path segment. `Query::fromFields()` takes the calculated cents and original send time, encoding the `+` in `+01:00` as `%2B`. These fields are editable previews. A payment service should look up the amount and expiry from its own records.
+
 The catalog uses `keyBy()` because each SKU must identify one product. A second `PEN` at index 3 conflicts with the original at index 1. Kin reports both zero-based indexes and rejects the catalog instead of overwriting the price.
 
 `sortBy()` creates a price list without changing the source catalog. The pen and eraser both cost 245 cents, so they appear in their original order, pen first.

@@ -7,10 +7,13 @@ use App\Billing\LineItem;
 use App\Billing\PaymentStatus;
 use App\Billing\SplitRequest;
 use Kin\Binary\BinaryFailure;
+use Kin\Http\Query;
+use Kin\Http\QueryField;
 use Kin\Time\Instant;
 use function App\Billing\appendIfPresent;
 use function App\Billing\paymentDeadline;
 use function App\Billing\paymentLabel;
+use function App\Billing\paymentLink;
 use function App\Billing\paymentLinkExpiry;
 use function App\Billing\paymentStatus;
 use function App\Billing\paymentsFor;
@@ -52,6 +55,17 @@ echo match (Instant::parse($sent)) {
         Err($failure) => "Invalid payment link expiry.\n",
     },
     Err($failure) => "Invalid payment link timestamp.\n",
+};
+$details = Query::fromFields([
+    new QueryField('cents', "{$due}"),
+    new QueryField('sent', $sent),
+]);
+echo match ($details) {
+    Ok($query) => match (paymentLink('INV-007', $query)) {
+        Ok($url) => 'Payment preview: ' . $url->toString() . "\n",
+        Err($failure) => "Invalid payment URL.\n",
+    },
+    Err($failure) => "Invalid payment details.\n",
 };
 
 ?SplitRequest $original = match (SplitRequest::create(cents: $due, payers: 4)) {
