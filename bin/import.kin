@@ -1,11 +1,19 @@
 use Kin\IO\Stdin;
 use Kin\IO\Stderr;
+use Kin\Cli\Args;
 use Kin\Cli\ExitStatus;
 use function App\Billing\renderInvoice;
 
-#[Effects(Effect::Stdin, Effect::Stdout, Effect::Stderr)]
+#[Effects(Effect::Args, Effect::Stdin, Effect::Stdout, Effect::Stderr)]
+$args = Args::all();
+$centsOnly = $args == ['cents'];
+if (!$args->isEmpty() && !$centsOnly) {
+    Stderr::write("Usage: import --allow-stdin [-- cents]\n");
+    return ExitStatus::Usage;
+}
+
 ($ok, $message) = match (Stdin::readText(maxBytes: 1048576)) {
-    Ok($text) => renderInvoice($text),
+    Ok($text) => renderInvoice($text, centsOnly: $centsOnly),
     Err(IoFailure::TooLarge) => (false, "Invoice exceeds 1 MiB.\n"),
     Err(IoFailure::InvalidUtf8) => (false, "Invoice must be UTF-8.\n"),
     Err($error) => (false, "Could not read invoice.\n"),

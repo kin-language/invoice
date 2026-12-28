@@ -13,6 +13,12 @@ printf '%s\n' '{"items":[{"name":"Pen","unitCents":245,"quantity":2}],"discountC
 
 The importer reads one UTF-8 JSON invoice up to 1 MiB. On success it prints the invoice with defaults and the total to stdout, then exits with status 0. The example prints `Imported total: 465 cents`.
 
+For a script that needs just the integer total, pass `cents` after the `--` separator. This prints `465` followed by a newline. Unknown or extra arguments produce a usage message on stderr and exit with status 2.
+
+```sh
+printf '%s\n' '{"items":[{"name":"Pen","unitCents":245,"quantity":2}],"discountCents":25}' | ./build/import --allow-stdin -- cents
+```
+
 Invalid input or a failed read produces a diagnostic on stderr, leaves stdout empty and exits with status 1. Without `--allow-stdin`, Kin exits with status 2 before reading input. Run `kin permissions bin/import.kin` to inspect its effects. The original `./build/invoice` demo needs no input or flag.
 
 ## What the demo covers

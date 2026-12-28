@@ -14,6 +14,16 @@ diff -u - build/import.txt <<'EOF'
 Imported total: 465 cents
 EOF
 
+printf '%s\n' "$invoice" | ./build/import --allow-stdin -- cents > build/import.txt 2> build/import.err
+test ! -s build/import.err
+printf '465\n' | diff -u - build/import.txt
+
+status=0
+./build/import --allow-stdin -- cents extra </dev/null > build/import.txt 2> build/import.err || status=$?
+test "$status" -eq 2
+test ! -s build/import.txt
+grep -q '^Usage:' build/import.err
+
 status=0
 printf '%s\n' '{"items":[{"name":"Pen","unitCents":"245"}]}' | ./build/import --allow-stdin > build/import.txt 2> build/import.err || status=$?
 test "$status" -eq 1
