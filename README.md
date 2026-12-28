@@ -10,12 +10,16 @@ The optional [listener](bin/serve.kin) validates its routes once before opening 
 
 Use synthetic data only. Other local processes can reach this unauthenticated development server. The default demo and test suite never open a listening socket.
 
-With Blood 0.0.25, run `blood pkg add http --dry-run` from the Kin compiler checkout once to populate the package cache. Then run these commands from Invoice:
+With Blood 0.0.26, run `blood pkg add http --dry-run` from the Kin compiler checkout once to populate the package cache. The dry run may report that adding the dependency requires authority approval. Kin supplies the grants for its frozen server build. Then run these commands from Invoice:
 
 ```sh
 kin build bin/serve.kin
 ./build/serve --allow-http-listen=127.0.0.1:8080
 ```
+
+Open [Split an invoice](http://127.0.0.1:8080/split) in a browser. The demo splits 3,862 cents four ways: two people pay 966 cents and two pay 965. Change the total or payer count and select **Calculate split**. Use up to nine digits per field without leading zeros. Zero cents is valid, but you need at least one payer.
+
+The [GET form](resources/views/invoices/split.kin.html) puts both fields in the URL. It never saves an invoice or moves money. `formQuery()` reads the submitted values, `single()` rejects duplicates and `planSplit()` uses the same whole-cent calculation as the CLI.
 
 In a second terminal, send two 245-cent pens with a 25-cent discount. Expect `465` followed by a newline.
 
@@ -27,13 +31,13 @@ Send the same invoice to `POST /invoice` for an HTML view. Open `build/invoice.h
 
 `invoiceLine()` takes a `LineItem` and renders a [row](resources/views/components/invoice-line.kin.html) with an escaped name. The [invoice view](resources/views/invoices/show.kin.html) combines those `Html` fragments with the totals. The [layout](resources/views/layouts/app.kin.html) wraps the view in a page header and main region. `Html::document()` adds the title, language, UTF-8 charset and viewport, and `Response::html()` serves the complete `HtmlDocument`.
 
-Rebuild the listener after editing a template. The binary embeds all three templates and needs no file access at runtime.
+Rebuild the listener after editing a template. The binary embeds the templates and needs no file access at runtime.
 
 ```sh
 curl --noproxy '*' --json '{"items":[{"name":"Pen","unitCents":245,"quantity":2}],"discountCents":25}' http://127.0.0.1:8080/invoice -o build/invoice.html
 ```
 
-Both routes read invoice fields only from the body with `$request->json<Invoice>()`. Query parameters cannot supply or override them. Send `Content-Type: application/json` with an optional UTF-8 charset. Missing or unsupported media types, including forms and `+json` types, return 415 for a nonempty body. Invalid invoices return 400. Bodies over 1 MiB return 413. Press Ctrl-C in the first terminal to stop the listener.
+Both POST routes read invoice fields only from the body with `$request->json<Invoice>()`. Query parameters cannot supply or override them. Send `Content-Type: application/json` with an optional UTF-8 charset. Missing or unsupported media types, including forms and `+json` types, return 415 for a nonempty body. Invalid invoices return 400. Bodies over 1 MiB return 413. Press Ctrl-C in the first terminal to stop the listener.
 
 Kin’s `Router` matches the path before the method. An unknown path returns 404. `GET /total` returns 405 with `Allow: POST`. Only a matched route runs the `NoStore` middleware, which sets `Cache-Control: no-store` on totals and input errors.
 

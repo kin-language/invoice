@@ -1,6 +1,9 @@
 use App\Billing\Invoice;
 use App\Billing\LineItem;
+use App\Billing\SplitPlan;
+use App\Billing\SplitRequest;
 use Kin\Cli\ExitStatus;
+use Kin\Html\FormAction;
 use Kin\Html\Html;
 use Kin\Html\HtmlDocument;
 use Kin\Html\HtmlFailure;
@@ -8,14 +11,16 @@ use Kin\Http\HttpFailure;
 use Kin\Http\InputFailure;
 use Kin\Http\Method;
 use Kin\Http\Middleware;
+use Kin\Http\QueryFailure;
 use Kin\Http\Request;
 use Kin\Http\Response;
 use Kin\Http\Route;
 use Kin\Http\RouteMatch;
 use Kin\Http\Router;
 use Kin\Http\Server;
+use function App\Billing\planSplit;
 
-enum Action { case Total; case View; }
+enum Action { case Total; case View; case Split; }
 
 final class NoStore implements Middleware
 {
@@ -68,14 +73,85 @@ function invoiceView(Invoice $invoice): Result<HtmlDocument, HtmlFailure>
 }
 
 #[Pure]
+function splitFields(Request $request): Result<(String, String), QueryFailure>
+{
+    $fields = $request->formQuery()?;
+    $cents = $fields->single('cents')?;
+    $payers = $fields->single('payers')?;
+    return Ok((
+        match ($cents) { Some($field) => $field->value ?? '', None => '3862' },
+        match ($payers) { Some($field) => $field->value ?? '', None => '4' }
+    ));
+}
+
+#[Pure]
+function wholeNumber(String $text): ?Int
+{
+    if ($text->byteLength() > 9) { return null; }
+    return match (Json::decode<Int>($text)) {
+        Ok($value) => match ($value >= 0 && "{$value}" == $text) { true => $value, false => null },
+        Err($failure) => null,
+    };
+}
+
+#[Pure]
+function splitView(Request $request, String $cents, String $payers, String $result): Result<HtmlDocument, HtmlFailure>
+{
+    $action = FormAction::sameOrigin($request, $request->url->withoutQuery())?;
+    $content = Html::view('invoices.split', action: $action, cents: $cents, payers: $payers, result: $result)?;
+    return layout(title: 'Split an invoice', content: $content);
+}
+
+#[Pure]
+function shares(Int $count, Int $cents): String
+{
+    if ($cents == 1) { return "{$count} × 1 cent"; }
+    return "{$count} × {$cents} cents";
+}
+
+#[Pure]
+function splitSummary(String $cents, String $payers): (Int, String)
+{
+    $amount = wholeNumber($cents);
+    $count = wholeNumber($payers);
+    if ($amount == null || $count == null) {
+        return (400, 'Use up to 9 digits per field, with no signs, spaces or leading zeros.');
+    }
+    return match (planSplit(SplitRequest::create(cents: $amount, payers: $count))) {
+        Ok(SplitPlan::Equal($n, $share)) => (200, shares($n, $share)),
+        Ok(SplitPlan::Distributed($n, $base, $extra)) =>
+            (200, shares($extra, $base + 1) . ' + ' . shares($n - $extra, $base)),
+        Err($failure) => (400, 'Enter at least one payer.'),
+    };
+}
+
+#[Pure]
+function splitResponse(Request $request, (String, String) $fields): Result<Response, HttpFailure>
+{
+    readonly ($cents, $payers) = $fields;
+    readonly ($status, $result) = splitSummary($cents, $payers);
+    return match (splitView($request, $cents, $payers, $result)) {
+        Ok($page) => Response::html($page, status: $status),
+        Err($failure) => Response::empty(500),
+    };
+}
+
+#[Pure]
 function respond(Request $request, RouteMatch<Action> $hit): Result<Response, HttpFailure>
 {
+    if ($hit->action == Action::Split) {
+        return match (splitFields($request)) {
+            Ok($fields) => splitResponse($request, $fields),
+            Err(QueryFailure::Duplicate) => Response::text('Use each field only once.', status: 400),
+            Err($failure) => Response::text('Invalid query.', status: 400),
+        };
+    }
     return match ($request->json<Invoice>()) {
         Err(InputFailure::UnsupportedMediaType) => Response::empty(415),
         Err($failure) => Response::empty(400),
-        Ok($invoice) => match ($hit->action) {
-            Action::Total => invoiceTotal($invoice),
-            Action::View => match (invoiceView($invoice)) {
+        Ok($invoice) => match ($hit->action == Action::Total) {
+            true => invoiceTotal($invoice),
+            false => match (invoiceView($invoice)) {
                 Ok($html) => Response::html($html),
                 Err(HtmlFailure::InvalidText) => Response::empty(400),
                 Err($failure) => Response::empty(500),
@@ -92,6 +168,7 @@ function handle(Request $request, Router<Action> $router): Result<Response, Http
 
 #[Effects(Effect::HttpListen)]
 return match (Router::create([
+    new Route(Method::Get, '/split', Action::Split),
     new Route(Method::Post, '/total', Action::Total),
     new Route(Method::Post, '/invoice', Action::View),
 ])) {

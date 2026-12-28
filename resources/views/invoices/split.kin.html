@@ -1,0 +1,9 @@
+<form method="get" action="{{ action }}">
+    <p><label>Total in cents<br><input type="text" name="cents" value="{{ cents }}"></label></p>
+    <p><label>Number of payers<br><input type="text" name="payers" value="{{ payers }}"></label></p>
+    <button type="submit">Calculate split</button>
+</form>
+<section aria-label="Payment split">
+    <h2>Payment split</h2>
+    <p>{{ result }}</p>
+</section>
