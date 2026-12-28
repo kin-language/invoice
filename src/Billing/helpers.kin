@@ -1,5 +1,18 @@
 namespace App\Billing;
 
+use Kin\Time\Date;
+use Kin\Time\TimeFailure;
+use Kin\Time\TimeOfDay;
+
+#[Pure]
+function paymentDeadline(String $issued, String $cutoff): Result<String, TimeFailure>
+{
+    $start = Date::parse($issued)?;
+    $due = $start->plusMonthsClamped(1)?;
+    $time = TimeOfDay::parse($cutoff)?;
+    return Ok($due->toIso() . ' at ' . $time->toIso());
+}
+
 // Settle in integer cents. Keep percentage quotes exact until final rounding.
 function discounted(Int $amount, Int $discount): Int
 {
