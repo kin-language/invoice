@@ -35,7 +35,18 @@ printf '%s\n' '{"items":[{"name":"Pen","unitCents":245,"quantity":2}],"discountC
     INVOICE_FORMAT=cents ./build/import-env --allow-stdin --allow-env=INVOICE_FORMAT
 ```
 
-Only an unset variable defaults to `preview`. Set it to `preview`, `json` or `cents`. Empty, unsupported, invalid UTF-8 or over-32-byte values exit with status 1. The named grant is required even when unset. Omitting it exits with status 2. Other commands do not read the environment.
+Only an unset variable defaults to `preview`. Set it to `preview`, `json` or `cents`. Empty, unsupported, invalid UTF-8 or over-32-byte values exit with status 1. The named grant is required even when unset. Omitting it exits with status 2.
+
+## Check payment credential readiness
+
+`payment-ready` checks for 1 to 4,096 bytes in `INVOICE_PAYMENT_TOKEN`. It does not authenticate, contact a payment service or print the credential. No other command needs this grant. Try it with an isolated synthetic value:
+
+```sh
+kin build bin/payment-ready.kin
+env -i INVOICE_PAYMENT_TOKEN=synthetic ./build/payment-ready --allow-secret=INVOICE_PAYMENT_TOKEN
+```
+
+Success is silent (status 0). Missing, empty and oversized values produce the same diagnostic on stderr (status 1). A missing or incorrect grant exits with status 2. `--allow-env` cannot substitute for `--allow-secret`.
 
 ## Read a saved invoice
 

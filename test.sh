@@ -32,6 +32,27 @@ test "$status" -eq 2
 test ! -s build/env.txt
 test -s build/env.err
 
+"${KIN:-kin}" build bin/payment-ready.kin
+grant=--allow-secret=INVOICE_PAYMENT_TOKEN
+env -i INVOICE_PAYMENT_TOKEN=synthetic ./build/payment-ready "$grant" > build/ready.txt 2> build/ready.err
+test ! -s build/ready.txt
+test ! -s build/ready.err
+
+for assignment in '' INVOICE_PAYMENT_TOKEN= "INVOICE_PAYMENT_TOKEN=$(printf '%04097d' 1)"; do
+    status=0
+    env -i ${assignment:+"$assignment"} ./build/payment-ready "$grant" > build/ready.txt 2> build/ready.err || status=$?
+    test "$status" -eq 1
+    test ! -s build/ready.txt
+    printf 'Payment credential unavailable.\n' | cmp - build/ready.err
+done
+
+status=0
+env -i INVOICE_PAYMENT_TOKEN=synthetic ./build/payment-ready --allow-env=INVOICE_PAYMENT_TOKEN > build/ready.txt 2> build/ready.err || status=$?
+test "$status" -eq 2
+test ! -s build/ready.txt
+test -s build/ready.err
+if grep -q synthetic build/ready.err; then exit 1; fi
+
 head -n 1 build/import.txt > build/normalized.json
 printf '%s\n' "$invoice" | ./build/import --allow-stdin -- --format=json > build/import.txt 2> build/import.err
 test ! -s build/import.err
