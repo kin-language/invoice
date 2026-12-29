@@ -1,0 +1,22 @@
+namespace App\Billing;
+
+#[Json]
+#[Record]
+final class PaymentReport
+{
+    public String $status;
+    public List<String> $receipts;
+
+    public static function fromPayment(Bool $paid, List<Receipt> $receipts): PaymentReport
+    {
+        $status = 'unpaid';
+        if ($paid) { $status = 'paid'; }
+        return new PaymentReport($status, $receipts->map(fn ($receipt) => $receipt->reference));
+    }
+
+    public function references(): String
+    {
+        if ($this->receipts->isEmpty()) { return 'none'; }
+        return $this->receipts->join(', ');
+    }
+}

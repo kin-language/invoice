@@ -1,22 +1,10 @@
+use App\Billing\PaymentReport;
 use App\Billing\PaymentState;
 use App\Billing\Receipt;
 use Kin\Cli\ExitStatus;
 use Kin\Database\ReadTransactionFailure;
 use Kin\Database\Sqlite;
 use Kin\IO\Stderr;
-
-#[Record]
-final class PaymentReport
-{
-    public String $status;
-    public List<Receipt> $receipts;
-
-    public function references(): String
-    {
-        if ($this->receipts->isEmpty()) { return 'none'; }
-        return $this->receipts->map(fn ($receipt) => $receipt->reference)->join(', ');
-    }
-}
 
 #[Effects(Effect::SqliteLiveRead, Effect::SqliteReadScope, Effect::Stdout, Effect::Stderr)]
 $number = 'INV-001';
@@ -28,9 +16,7 @@ $result = Sqlite::readTransaction<PaymentReport, String>('payments', fn ($tx) {
         'SELECT reference FROM receipts WHERE invoice_number = ? ORDER BY reference',
         [$number], maxRows: 100,
     )?;
-    $status = 'unpaid';
-    if ($paid) { $status = 'paid'; }
-    return Ok(new PaymentReport($status, $receipts));
+    return Ok(PaymentReport::fromPayment($paid, $receipts));
 });
 
 ($ok, $message) = match ($result) {

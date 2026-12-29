@@ -1,5 +1,8 @@
+use App\Billing\PaymentReport;
 use App\Billing\PaymentState;
+use App\Billing\Receipt;
 use Kin\Cli\ExitStatus;
+use Kin\Database\ReadTransactionFailure;
 use Kin\Database\RequestReadFailure;
 use Kin\Database\SqliteReader;
 use Kin\Http\HttpFailure;
@@ -11,13 +14,33 @@ use Kin\Http\RouteMatch;
 use Kin\Http\Router;
 use Kin\Http\Server;
 
-enum Action { case Health; case Payment; }
+enum Action { case Health; case Payment; case Report; }
 
-#[Effects(Effect::SqliteLiveRead)]
+#[Effects(Effect::SqliteLiveRead, Effect::HttpSqliteReadScope)]
 function respond(Request $request, RouteMatch<Action> $hit, SqliteReader $db): Result<Response, HttpFailure>
 {
     if ($hit->action == Action::Health) { return Response::empty(); }
-    $invoice = $db->liveOne<PaymentState>('SELECT paid FROM invoices WHERE number = ?', ['INV-001']);
+    $number = 'INV-001';
+    if ($hit->action == Action::Report) {
+        $report = $db->readTransaction<PaymentReport, String>(fn ($tx) {
+            $invoice = $tx->one<PaymentState>('SELECT paid FROM invoices WHERE number = ?', [$number])?;
+            ?Bool $paid = match ($invoice) { Some($state) => $state->paid, None => null };
+            if ($paid == null) { return Err(ReadTransactionFailure::Aborted('missing')); }
+            $receipts = $tx->all<Receipt>(
+                'SELECT reference FROM receipts WHERE invoice_number = ? ORDER BY reference',
+                [$number], maxRows: 100,
+            )?;
+            return Ok(PaymentReport::fromPayment($paid, $receipts));
+        });
+        return match ($report) {
+            Ok($value) => Response::json($value),
+            Err(ReadTransactionFailure::Aborted($reason)) => Response::empty(404),
+            Err(ReadTransactionFailure::Busy) => Response::empty(503),
+            Err(ReadTransactionFailure::Read($error)) => Response::empty(500),
+            Err(ReadTransactionFailure::TooManyStatements) => Response::empty(500),
+        };
+    }
+    $invoice = $db->liveOne<PaymentState>('SELECT paid FROM invoices WHERE number = ?', [$number]);
     return match ($invoice) {
         Ok($row) => match ($row) {
             Some($state) => Response::json($state),
@@ -29,17 +52,18 @@ function respond(Request $request, RouteMatch<Action> $hit, SqliteReader $db): R
     };
 }
 
-#[Effects(Effect::SqliteLiveRead)]
+#[Effects(Effect::SqliteLiveRead, Effect::HttpSqliteReadScope)]
 function handle(Request $request, Router<Action> $router, SqliteReader $db): Result<Response, HttpFailure>
 {
     $response = $router->dispatchRead($request, $db, respond(...), middleware: [])?;
     return $response->withHeader('Cache-Control', 'no-store');
 }
 
-#[Effects(Effect::HttpListen, Effect::SqliteLiveRead, Effect::HttpSqliteRead)]
+#[Effects(Effect::HttpListen, Effect::SqliteLiveRead, Effect::HttpSqliteRead, Effect::HttpSqliteReadScope)]
 return match (Router::create([
     new Route(Method::Get, '/health', Action::Health),
     new Route(Method::Get, '/invoices/INV-001/status', Action::Payment),
+    new Route(Method::Get, '/invoices/INV-001/report', Action::Report),
 ])) {
     Err($failure) => ExitStatus::Failure,
     Ok($router) => match (Server::serve(handle(...), router: $router, database: 'payments',

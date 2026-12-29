@@ -343,15 +343,20 @@ kin build bin/payment-server.kin
 python3 tests/payment-server.py
 ```
 
-The test starts the listener with these three grants, then stops it and removes the database. To run it yourself with a private local WAL database matching the fixture, replace `PATH`:
+The test starts the listener with these four grants, then stops it and removes the database. To run it yourself with a private local WAL database matching the fixture, replace `PATH`:
 
 ```sh
 ./build/payment-server --allow-http-listen=127.0.0.1:8080 \
     --allow-sqlite-live-read=payments=PATH \
-    --allow-http-sqlite-read=payments@http://127.0.0.1:8080
+    --allow-http-sqlite-read=payments@http://127.0.0.1:8080 \
+    --allow-http-sqlite-read-scope=payments@http://127.0.0.1:8080
 ```
 
-`GET /invoices/INV-001/status` returns `{"paid":false}` until the payment commits. The next request sees `{"paid":true}` even on the same connection. The route exposes only `INV-001` and returns 404 if it is missing. `GET /health` returns 204 without querying SQLite. The endpoint grant must match the database name, scheme, address and port exactly.
+`GET /invoices/INV-001/status` returns `{"paid":false}` until the payment commits. The next request sees `{"paid":true}` even on the same connection. `GET /health` returns 204 without querying SQLite.
+
+`GET /invoices/INV-001/report` reads the paid flag and up to 100 ordered receipt references in one `$db->readTransaction` snapshot. The fixture returns `{"status":"unpaid","receipts":[]}` before commit and `{"status":"paid","receipts":["PAY-001","PAY-003"]}` afterward. Both invoice routes expose only `INV-001` and return 404 if it is missing.
+
+Both HTTP database grants must match the database name, scheme, address and port exactly. The CLI read scope below cannot replace the HTTP scope grant.
 
 ## Read payment status and receipts together
 
