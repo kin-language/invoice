@@ -1,6 +1,5 @@
 namespace App\Billing;
 
-#[Row]
 #[Json]
 #[Record]
 final class PaymentState

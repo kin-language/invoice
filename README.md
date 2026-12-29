@@ -322,7 +322,9 @@ kin build bin/draft-server.kin
 python3 tests/draft-server.py
 ```
 
-The test sends `POST /drafts/DRAFT-001/discount` with `Origin: https://127.0.0.1:8444`, `Content-Type: application/json` and `{"discountCents":25,"expectedRevision":3}`. The transaction updates the matching draft, then uses `$tx->one<DraftDiscount>` on the writer connection to read the pending revision and discount. It records those values in `discount_adjustments`. Only after both writes commit does the route return 204. The draft and adjustment now agree on revision 4 and 25 cents off.
+The test applies the [drafts migration](database/migrations/drafts/0001_create_drafts.kin) to a fresh, empty WAL database, separate from the renumbering example. Only the migration command gets the migration grant. The fixture adds a test-only preview table and index to exercise cascading updates.
+
+The test sends `POST /drafts/DRAFT-001/discount` with `Origin: https://127.0.0.1:8444`, `Content-Type: application/json` and `{"discountCents":25,"expectedRevision":3}`. After updating the draft, `$tx->one<DraftDiscount>` uses `Query::table('drafts')` to find the pending row by number and revision on the writer connection. The insert records its ID, revision and discount in `discount_adjustments`. Both writes use literal SQL. Only after both commit does the route return 204. The draft and adjustment now agree on revision 4 and 25 cents off.
 
 The two writes share `maxChanges: 2`. A cascading preview update would make three changes, so the transaction rolls back. A conflicting adjustment also rolls back the draft update and returns 409. A stale or missing draft returns 409 before the insert. A busy writer returns 503. Check the stored revision and adjustment before retrying a lost response.
 
@@ -388,7 +390,7 @@ The test starts the listener with these four grants, then stops it and removes t
     --allow-http-sqlite-read-scope=payments@http://127.0.0.1:8080
 ```
 
-`GET /invoices/INV-001/status` returns `{"paid":false}` until the payment commits. The next request sees `{"paid":true}` even on the same connection. `GET /health` returns 204 without querying SQLite.
+Kin checks each `Query::table` read against the payments migrations when compiling the listener. `GET /invoices/INV-001/status` uses `$db->liveOne<PaymentInvoice>` and returns only the boolean paid flag, never the database ID. It returns `{"paid":false}` until the payment commits. The next request sees `{"paid":true}` even on the same connection. `GET /health` returns 204 without querying SQLite.
 
 `GET /invoices/INV-001/report` reads the paid flag and up to 100 ordered receipt references in one `$db->readTransaction` snapshot. The fixture returns `{"status":"unpaid","receipts":[]}` before commit and `{"status":"paid","receipts":["PAY-001","PAY-003"]}` afterward. Both invoice routes expose only `INV-001` and return 404 if it is missing.
 

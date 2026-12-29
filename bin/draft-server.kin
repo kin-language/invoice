@@ -1,4 +1,5 @@
 use Kin\Cli\ExitStatus;
+use Kin\Database\Query;
 use Kin\Database\RequestTransactionFailure;
 use Kin\Database\SqliteWriteFailure;
 use Kin\Database\SqliteWriteRoute;
@@ -18,8 +19,9 @@ enum DiscountError { case StaleDraft; }
 #[Record]
 final class DraftDiscount
 {
+    public Int $id;
     public Int $revision;
-    public Int $discountCents;
+    public Int $discount_cents;
 }
 
 #[Json]
@@ -52,16 +54,15 @@ function discount(Request $request, RouteMatch<String> $hit, SqliteWriter $db): 
             return Err(RequestTransactionFailure::Aborted(DiscountError::StaleDraft));
         }
         $pending = $tx->one<DraftDiscount>(
-            'SELECT revision, discount_cents AS discountCents FROM drafts WHERE number = ? AND revision = ?',
-            [$number, $revision],
+            Query::table('drafts')->where('number', $number)->where('revision', $revision),
         )?;
         ?DraftDiscount $draft = match ($pending) { Some($row) => $row, None => null };
         if ($draft == null) {
             return Err(RequestTransactionFailure::Aborted(DiscountError::StaleDraft));
         }
         return $tx->execute(
-            'INSERT INTO discount_adjustments (draft, revision, discount_cents) VALUES (?, ?, ?)',
-            [$number, $draft->revision, $draft->discountCents],
+            'INSERT INTO discount_adjustments (draft_id, revision, discount_cents) VALUES (?, ?, ?)',
+            [$draft->id, $draft->revision, $draft->discount_cents],
         );
     }, maxChanges: 2);
     return match ($result) {

@@ -3,6 +3,7 @@ use App\Billing\PaymentReport;
 use App\Billing\PaymentState;
 use App\Billing\Receipt;
 use Kin\Cli\ExitStatus;
+use Kin\Database\Query;
 use Kin\Database\ReadTransactionFailure;
 use Kin\Database\RequestReadFailure;
 use Kin\Database\SqliteReader;
@@ -24,12 +25,12 @@ function respond(Request $request, RouteMatch<Action> $hit, SqliteReader $db): R
     $number = 'INV-001';
     if ($hit->action == Action::Report) {
         $report = $db->readTransaction<PaymentReport, String>(fn ($tx) {
-            $row = $tx->one<PaymentInvoice>('SELECT id, paid FROM invoices WHERE number = ?', [$number])?;
+            $row = $tx->one<PaymentInvoice>(Query::table('invoices')->where('number', $number))?;
             ?PaymentInvoice $invoice = match ($row) { Some($state) => $state, None => null };
             if ($invoice == null) { return Err(ReadTransactionFailure::Aborted('missing')); }
             $receipts = $tx->all<Receipt>(
-                'SELECT reference FROM receipts WHERE invoice_id = ? ORDER BY reference',
-                [$invoice->id], maxRows: 100,
+                Query::table('receipts')->where('invoice_id', $invoice->id)->orderBy('reference'),
+                maxRows: 100,
             )?;
             return Ok(PaymentReport::fromPayment($invoice->isPaid(), $receipts));
         });
@@ -41,10 +42,10 @@ function respond(Request $request, RouteMatch<Action> $hit, SqliteReader $db): R
             Err(ReadTransactionFailure::TooManyStatements) => Response::empty(500),
         };
     }
-    $invoice = $db->liveOne<PaymentState>('SELECT paid FROM invoices WHERE number = ?', [$number]);
+    $invoice = $db->liveOne<PaymentInvoice>(Query::table('invoices')->where('number', $number));
     return match ($invoice) {
         Ok($row) => match ($row) {
-            Some($state) => Response::json($state),
+            Some($state) => Response::json(new PaymentState($state->isPaid())),
             None => Response::empty(404),
         },
         Err(RequestReadFailure::Busy) => Response::empty(503),

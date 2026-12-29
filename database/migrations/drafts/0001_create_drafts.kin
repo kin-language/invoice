@@ -1,0 +1,17 @@
+use Kin\Database\Schema;
+
+return [
+    Schema::create('drafts', [
+        Schema::id('id'),
+        Schema::text('number'),
+        Schema::integer('discount_cents', min: 0),
+        Schema::integer('revision', min: 0),
+    ]),
+    Schema::unique('drafts', 'drafts_number', ['number']),
+    Schema::create('discount_adjustments', [
+        Schema::foreignId('draft_id', 'drafts', 'id'),
+        Schema::integer('revision', min: 0),
+        Schema::integer('discount_cents', min: 0),
+    ]),
+    Schema::unique('discount_adjustments', 'adjustments_revision', ['draft_id', 'revision']),
+];

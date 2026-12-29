@@ -1,4 +1,5 @@
 import json
+import os
 import sqlite3
 import ssl
 import subprocess
@@ -22,16 +23,19 @@ with tempfile.TemporaryDirectory(dir='/dev/shm') as directory:
     context.set_alpn_protocols(['http/1.1'])
     database = root / 'data' / 'drafts.db'
     database.parent.mkdir(mode=0o700)
+    with closing(sqlite3.connect(database)) as db:
+        mode = db.execute('PRAGMA journal_mode=WAL').fetchone()
+        assert mode == ('wal',)
+    subprocess.run([os.environ.get('KIN') or 'kin', 'migrate', 'apply', 'drafts',
+                    f'--allow-sqlite-migrate=drafts={database}'], check=True)
     with closing(sqlite3.connect(database, isolation_level=None)) as db:
+        # Add a test-only cascade to exhaust the writer's change budget.
         db.executescript('''
-            PRAGMA journal_mode=WAL;
-            CREATE TABLE drafts(number TEXT PRIMARY KEY, discount_cents INTEGER, revision INTEGER,
-                                UNIQUE(number, revision));
-            CREATE TABLE discount_adjustments(draft TEXT REFERENCES drafts(number), revision INTEGER,
-                                              discount_cents INTEGER, PRIMARY KEY(draft, revision));
+            PRAGMA foreign_keys=ON;
+            CREATE UNIQUE INDEX preview_parent ON drafts(number, revision);
             CREATE TABLE previews(number TEXT, revision INTEGER,
                 FOREIGN KEY(number, revision) REFERENCES drafts(number, revision) ON UPDATE CASCADE);
-            INSERT INTO drafts VALUES ('DRAFT-001', 0, 3), ('DRAFT-002', 50, 3);
+            INSERT INTO drafts VALUES (17, 'DRAFT-001', 0, 3), (42, 'DRAFT-002', 50, 3);
             INSERT INTO previews VALUES ('DRAFT-001', 3);
         ''')
         origin = 'https://127.0.0.1:8444'
@@ -81,11 +85,11 @@ with tempfile.TemporaryDirectory(dir='/dev/shm') as directory:
                 assert db.execute('SELECT * FROM previews').fetchall() == [('DRAFT-001', 3)]
                 assert not db.execute('SELECT * FROM discount_adjustments').fetchall()
                 db.execute('DELETE FROM previews')
-                db.execute("INSERT INTO discount_adjustments VALUES ('DRAFT-001', 4, 75)")
+                db.execute('INSERT INTO discount_adjustments VALUES (17, 4, 75)')
                 post(409)  # The revision matches, but the second statement conflicts.
                 assert db.execute('SELECT * FROM drafts ORDER BY number').fetchall() == [
-                    ('DRAFT-001', 0, 3), ('DRAFT-002', 50, 3)]
-                assert db.execute('SELECT * FROM discount_adjustments').fetchall() == [('DRAFT-001', 4, 75)]
+                    (17, 'DRAFT-001', 0, 3), (42, 'DRAFT-002', 50, 3)]
+                assert db.execute('SELECT * FROM discount_adjustments').fetchall() == [(17, 4, 75)]
                 db.execute('DELETE FROM discount_adjustments')
                 db.execute('BEGIN IMMEDIATE')
                 post(503)
@@ -93,8 +97,8 @@ with tempfile.TemporaryDirectory(dir='/dev/shm') as directory:
                 post(204)
                 post(409, cents=99)
                 assert db.execute('SELECT * FROM drafts ORDER BY number').fetchall() == [
-                    ('DRAFT-001', 25, 4), ('DRAFT-002', 50, 3)]
-                assert db.execute('SELECT * FROM discount_adjustments').fetchall() == [('DRAFT-001', 4, 25)]
+                    (17, 'DRAFT-001', 25, 4), (42, 'DRAFT-002', 50, 3)]
+                assert db.execute('SELECT * FROM discount_adjustments').fetchall() == [(17, 4, 25)]
 
                 # SQLite now stores the pending discount as text. The typed read must undo the update.
                 db.executescript('''
@@ -104,7 +108,7 @@ with tempfile.TemporaryDirectory(dir='/dev/shm') as directory:
                 ''')
                 post(500, cents=60, revision=4)
                 assert db.execute("SELECT discount_cents, revision FROM drafts WHERE number='DRAFT-001'").fetchone() == ('25', 4)
-                assert db.execute('SELECT * FROM discount_adjustments').fetchall() == [('DRAFT-001', 4, 25)]
+                assert db.execute('SELECT * FROM discount_adjustments').fetchall() == [(17, 4, 25)]
             finally:
                 server.terminate()
                 assert server.wait(timeout=7) == 0
