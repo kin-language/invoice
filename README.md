@@ -14,6 +14,8 @@ One more request for that session can wait up to a second without occupying a ha
 
 Clients can reuse one HTTPS connection for up to 50 requests, including the first. Kin closes idle connections after 1.5 seconds, or sooner if a waiting client needs a slot. Kin reads cookies separately for each request and checks the Origin and CSRF proof on every write.
 
+On Ctrl-C or SIGTERM, Kin stops accepting connections, closes unfinished uploads and handshakes, and returns 503 to queued session requests. With `drainTimeoutMs: 5000`, running handlers, responses and TLS shutdown share a five-second budget. If it expires, Kin closes the remaining sockets and waits for workers before exiting with an error. A write can still commit even if the client misses the reply.
+
 Use synthetic data only. Blood 0.0.26 describes its TLS implementation as pre-alpha and unaudited. Other local processes can reach this development server without authenticating. The default demo and test suite never open a listening socket.
 
 With Blood 0.0.26, run `blood pkg add http --dry-run` from the Kin compiler checkout once to populate the package cache. The dry run may report that adding the dependency requires authority approval. Kin supplies the grants for its frozen server build. Then run these commands from Invoice:

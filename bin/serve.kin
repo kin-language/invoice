@@ -280,6 +280,7 @@ return match (Router::create([
         maxRequestsPerConnection: 50, idleTimeoutMs: 1500,
         maxBodyBytes: 1048576,
         handshakeTimeoutMs: 3000, readTimeoutMs: 5000, writeTimeoutMs: 5000,
+        drainTimeoutMs: 5000,
         readCookies: ['invoice_split_style'], writeCookies: ['invoice_split_style'])) {
         Ok($served) => ExitStatus::Success,
         Err(ServerFailure::InvalidIdentity) => ExitStatus::Usage,
