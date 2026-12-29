@@ -10,6 +10,8 @@ The optional [listener](bin/serve.kin) validates its routes once before opening 
 
 `maxConnections: 4` lets the listener handle up to four HTTPS connections at once, including TLS handshakes. A complete request can pass a slow upload. Kin still runs handlers and commits session changes one request at a time.
 
+Clients can reuse one HTTPS connection for up to 50 requests, including the first. Kin closes idle connections after 1.5 seconds, or sooner if a waiting client needs a slot. Kin reads cookies separately for each request and checks the Origin and CSRF proof on every write.
+
 Use synthetic data only. Blood 0.0.26 describes its TLS implementation as pre-alpha and unaudited. Other local processes can reach this development server without authenticating. The default demo and test suite never open a listening socket.
 
 With Blood 0.0.26, run `blood pkg add http --dry-run` from the Kin compiler checkout once to populate the package cache. The dry run may report that adding the dependency requires authority approval. Kin supplies the grants for its frozen server build. Then run these commands from Invoice:
