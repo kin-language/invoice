@@ -1,0 +1,6 @@
+<p>New splits use {{ payers }} by default.</p>
+<form method="post" action="{{ action }}">
+    {{ csrf }}
+    <p><label>Number of payers<br><input type="text" name="payers" value="{{ payers }}"></label></p>
+    <button type="submit">Save default</button>
+</form>

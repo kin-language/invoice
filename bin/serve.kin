@@ -25,6 +25,7 @@ use function App\Billing\planSplit;
 enum Action {
     case Total; case View; case Split; case UseWords; case ResetStyle;
     case Defaults; case SaveDefaults; case Rotate; case Destroy;
+    case DefaultForm; case SubmitDefault;
 }
 
 #[Json]
@@ -170,8 +171,45 @@ function respond(Request $request, RouteMatch<Action> $hit, Int $defaultPayers):
 }
 
 #[Pure]
-function sessionReply(Request $request, RouteMatch<Action> $hit, SplitDefaults $defaults): Result<SessionReply<SplitDefaults>, HttpFailure>
+function defaultForm(Request $request, Session<SplitDefaults> $session, Int $payers): Result<HtmlDocument, HtmlFailure>
 {
+    $action = FormAction::sameOrigin($request, $request->url->withoutQuery())?;
+    $content = Html::view('invoices.defaults', action: $action, csrf: $session->csrf(), payers: "{$payers}")?;
+    return layout(title: 'Default payer count', content: $content);
+}
+
+#[Pure]
+function submittedPayers(Request $request): ?Int
+{
+    $fields = match ($request->form()) { Ok($form) => $form->fields(), Err($failure) => [] };
+    if ($fields->count() != 1) { return null; }
+    return match ($fields[0]) {
+        Some($field) => match ($field->name == 'payers') {
+            true => wholeNumber($field->value ?? ''),
+            false => null,
+        },
+        None => null,
+    };
+}
+
+#[Pure]
+function sessionReply(Request $request, RouteMatch<Action> $hit, Session<SplitDefaults> $session): Result<SessionReply<SplitDefaults>, HttpFailure>
+{
+    $defaults = $session->value() ?? new SplitDefaults(4);
+    if ($hit->action == Action::DefaultForm) {
+        return match (defaultForm($request, $session, $defaults->payers)) {
+            Ok($page) => Ok(SessionReply::Keep(Response::html($page)?)),
+            Err($failure) => Ok(SessionReply::Keep(Response::empty(500)?)),
+        };
+    }
+    if ($hit->action == Action::SubmitDefault) {
+        $payers = submittedPayers($request);
+        if ($payers == null || $payers == 0) {
+            return Ok(SessionReply::Keep(Response::text('Enter 1 to 9 digits without leading zeros.', status: 400)?));
+        }
+        $redirect = Response::redirect($request, $request->url->withoutQuery())?;
+        return Ok(SessionReply::Save($redirect, new SplitDefaults($payers)));
+    }
     if ($hit->action == Action::Defaults) {
         return Ok(SessionReply::Keep(Response::json($defaults)?));
     }
@@ -197,13 +235,14 @@ function sessionReply(Request $request, RouteMatch<Action> $hit, SplitDefaults $
 #[Pure]
 function handle(Request $request, Router<Action> $router, Session<SplitDefaults> $session): Result<SessionReply<SplitDefaults>, HttpFailure>
 {
-    $defaults = $session->value() ?? new SplitDefaults(4);
     return $router->dispatchSession<SplitDefaults>($request,
-        fn ($req, $hit) => sessionReply($req, $hit, $defaults), middleware: []);
+        fn ($req, $hit) => sessionReply($req, $hit, $session), middleware: []);
 }
 
 #[Effects(Effect::HttpsListen, Effect::Session)]
 return match (Router::create([
+    new Route(Method::Get, '/defaults', Action::DefaultForm),
+    new Route(Method::Post, '/defaults', Action::SubmitDefault),
     new Route(Method::Get, '/session', Action::Defaults),
     new Route(Method::Post, '/session', Action::SaveDefaults),
     new Route(Method::Put, '/session', Action::Rotate),

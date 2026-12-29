@@ -95,6 +95,10 @@ Kin’s `dispatchSession<SplitDefaults>` matches the path before the method and 
 
 ### Remember a default payer count
 
+With the listener running and its certificate trusted, open [Default payer count](https://127.0.0.1:8443/defaults). Enter `3` and select **Save default**. The browser follows a 303 redirect back to the form showing three payers. In the same browser, [split 465 cents](https://127.0.0.1:8443/split?cents=465) to see three shares of 155 cents.
+
+The [POST form](resources/views/invoices/defaults.kin.html) uses `{{ csrf }}` with `csrf: $session->csrf()`. Kin fills the hidden `_token` on GET, then checks and removes it before `$request->form()` on POST. Only one field, `payers`, may remain. Invalid counts return 400 without changing the saved count. Reload `/defaults` for a fresh form after a session change.
+
 `POST /session` accepts JSON with one integer `payers` from 1 to 999,999,999. The listener keeps only this count in memory. The `__Host-kin-invoice` cookie carries an opaque ID, separate from the display preference. Anonymous reads default to four without creating a session. A `payers` query field overrides the saved count for one calculation only.
 
 ```sh
