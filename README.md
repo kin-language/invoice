@@ -4,7 +4,7 @@ Start with [bin/invoice.kin](bin/invoice.kin). It builds a two-item invoice, spl
 
 With `kin` and `blood` on your path, run `./test.sh` to build the commands, check the demo against [expected.txt](expected.txt) and test imports and exports. On Debian, install `g++`, `binutils` and `libre2-dev` for the native RE2 build and `openssl` for disposable test keys.
 
-The [SQLite example](#read-a-sqlite-snapshot) needs Python 3 with `sqlite3` for its fixture. Before the first offline build, run `blood pkg add bsqlite --dry-run` from the Kin compiler checkout to populate the Blood 0.0.26 cache. The dry run may report that adding the dependency requires authority approval. Kin supplies the grants for the frozen build.
+The SQLite fixtures need Python 3 with `sqlite3`. The [writer](#renumber-a-draft-in-sqlite) also needs Linux with `/proc/self/fd`. Before the first offline build, run `blood pkg add bsqlite --caps Clock,Fs,Stdio --dry-run` from the Kin compiler checkout to populate the Blood 0.0.26 cache.
 
 ## Calculate a total over loopback HTTPS
 
@@ -297,6 +297,19 @@ python3 tests/sqlite.py
 The [fixture](tests/sqlite.py) creates a temporary database under `build/`, closes it before the reader starts and removes it afterward. Two pens at 245 cents each, a 25-cent line discount and a 120-cent eraser give `Imported total: 585 cents`. The notebook belongs to another invoice.
 
 For your own snapshot with the same schema, run `./build/import-sqlite --allow-sqlite-read=billing=PATH`. Use a standalone SQLite backup in a trusted directory, never a live database. Kin reads it once at launch. Missing or invalid grants exit with status 2. No matching lines, a decoding error or more than 1,000 matching lines exit with status 1 without printing a partial total.
+
+## Renumber a draft in SQLite
+
+Run [renumber-draft](bin/renumber-draft.kin) against a [disposable fixture](tests/renumber.py) from the project root:
+
+```sh
+kin build bin/renumber-draft.kin
+python3 tests/renumber.py
+```
+
+The fixture creates a separate SQLite database in write-ahead logging (WAL) mode in a private directory under `build/`. It grants `--allow-sqlite-write=drafts=PATH` only to the writer and removes the directory afterward.
+
+Changing `DRAFT-001` to `DRAFT-003` also updates its lines through `ON UPDATE CASCADE`. With three lines, the four changes exceed `maxChanges: 3`, so Kin rolls back the entire update. The fixture removes one line and tries again. The command prints `Drafts renumbered: 1` because only the draft counts toward the reported total. Running it again finds no matching draft and reports zero. If Kin cannot confirm a commit, check the stored numbers before retrying.
 
 ## Save an invoice atomically
 

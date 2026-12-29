@@ -1,0 +1,25 @@
+use Kin\Cli\ExitStatus;
+use Kin\Database\Sqlite;
+use Kin\Database\SqliteWriteFailure;
+use Kin\IO\Stderr;
+
+#[Effects(Effect::SqliteWrite, Effect::Stdout, Effect::Stderr)]
+$old = 'DRAFT-001';
+$new = 'DRAFT-003';
+($ok, $message) = match (Sqlite::execute(
+    'drafts',
+    'UPDATE drafts SET number = ? WHERE number = ?',
+    [$new, $old],
+    maxChanges: 3,
+)) {
+    Ok($count) => (true, "Drafts renumbered: {$count}\n"),
+    Err(SqliteWriteFailure::TooManyChanges) => (false, "Change limit exceeded. Renumbering rolled back.\n"),
+    Err(SqliteWriteFailure::CommitUnknown) => (false, "Check stored draft numbers before retrying.\n"),
+    Err($error) => (false, "Could not renumber draft.\n"),
+};
+if (!$ok) {
+    Stderr::write($message);
+    return ExitStatus::Failure;
+}
+echo $message;
+return ExitStatus::Success;
