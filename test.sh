@@ -5,8 +5,9 @@ cd "$(dirname "$0")"
 ./build/invoice > build/actual.txt
 diff -u expected.txt build/actual.txt
 
-# Check the optional listener without binding a port or fetching server packages.
+# Check the optional listeners without binding a port or fetching server packages.
 "${KIN:-kin}" check bin/serve.kin
+"${KIN:-kin}" check bin/payment-server.kin
 
 "${KIN:-kin}" build bin/import-sqlite.kin
 python3 tests/sqlite.py

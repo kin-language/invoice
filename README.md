@@ -334,6 +334,25 @@ With the conflicts removed, both writes commit and the command prints `Receipts 
 
 Each query sees committed data as of that query. Use the transaction reads above to verify pending changes. More than 100 outstanding invoices cause an error rather than a partial list. Kin permits only `SELECT` with this grant, but SQLite may need writable files for locking and shared memory. Use a [snapshot](#read-a-sqlite-snapshot) for read-only files.
 
+## Serve payment status over loopback HTTP
+
+The optional [payment server](bin/payment-server.kin) uses a request-local `SqliteReader` without sessions or writer access. Use synthetic data only. Any local process can read the demo invoice over plain HTTP. With the `http` and `bsqlite` packages cached as described above, run the [disposable WAL test](tests/payment-server.py) on a free port 8080:
+
+```sh
+kin build bin/payment-server.kin
+python3 tests/payment-server.py
+```
+
+The test starts the listener with these three grants, then stops it and removes the database. To run it yourself with a private local WAL database matching the fixture, replace `PATH`:
+
+```sh
+./build/payment-server --allow-http-listen=127.0.0.1:8080 \
+    --allow-sqlite-live-read=payments=PATH \
+    --allow-http-sqlite-read=payments@http://127.0.0.1:8080
+```
+
+`GET /invoices/INV-001/status` returns `{"paid":false}` until the payment commits. The next request sees `{"paid":true}` even on the same connection. The route exposes only `INV-001` and returns 404 if it is missing. `GET /health` returns 204 without querying SQLite. The endpoint grant must match the database name, scheme, address and port exactly.
+
 ## Read payment status and receipts together
 
 [payment-report](bin/payment-report.kin) uses `Sqlite::readTransaction<PaymentReport, String>` to read the paid flag and up to 100 receipt references for `INV-001`. The first query fixes the snapshot for both tables. A payment committed between queries cannot pair an old status with a new receipt. The command formats the report after releasing the snapshot.
