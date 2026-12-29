@@ -1,3 +1,4 @@
+import os
 import sqlite3
 import subprocess
 import tempfile
@@ -6,17 +7,33 @@ from pathlib import Path
 
 
 with tempfile.TemporaryDirectory(dir='build') as directory:
-    db = Path(directory) / 'billing.db'
+    source = Path(directory) / 'billing.db'
+    with closing(sqlite3.connect(source)) as connection:
+        mode = connection.execute('PRAGMA journal_mode=WAL').fetchone()
+        assert mode == ('wal',)
+
+    migrate = [os.environ.get('KIN') or 'kin', 'migrate']
+    status = [*migrate, 'status', 'billing', f'--allow-sqlite-live-read=billing={source}']
+    apply = [*migrate, 'apply', 'billing', f'--allow-sqlite-migrate=billing={source}']
+    plan = subprocess.check_output([*migrate, 'plan', 'billing'])
+    assert b'CREATE TABLE' in plan and b'CREATE INDEX' in plan
+    pending = subprocess.check_output(status)
+    assert pending == b'pending 1 create_invoice_lines\n'
+    applied = subprocess.check_output(apply)
+    assert applied == b'applied 1 create_invoice_lines\n'
+    assert subprocess.check_output(status) == applied
+
+    db = Path(directory) / 'snapshot.db'
     grant = f'--allow-sqlite-read=billing={db}'
-    with closing(sqlite3.connect(db)) as connection:
+    with closing(sqlite3.connect(source)) as connection, closing(sqlite3.connect(db)) as snapshot:
         connection.executescript('''
-            CREATE TABLE invoice_lines(invoice_number TEXT, name TEXT, unit_cents INTEGER,
-                                       quantity INTEGER, discount_cents INTEGER);
             INSERT INTO invoice_lines VALUES
                 ('INV-001', 'Pen', 245, 2, 25),
                 ('INV-002', 'Notebook', 3500, 1, 0),
                 ('INV-001', 'Eraser', 120, 1, 0);
         ''')
+        connection.backup(snapshot)
+        snapshot.execute('PRAGMA journal_mode=DELETE')
     db.chmod(0o400)
     before = db.read_bytes()
     command = ['./build/import-sqlite']

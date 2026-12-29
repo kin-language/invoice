@@ -1,0 +1,12 @@
+use Kin\Database\Schema;
+
+return [
+    Schema::create('invoice_lines', [
+        Schema::text('invoice_number'),
+        Schema::text('name'),
+        Schema::integer('unit_cents'),
+        Schema::integer('quantity'),
+        Schema::integer('discount_cents'),
+    ]),
+    Schema::index('invoice_lines', 'lines_by_invoice', ['invoice_number']),
+];
