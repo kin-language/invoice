@@ -41,13 +41,19 @@ with tempfile.TemporaryDirectory(dir='/dev/shm') as directory:
         writer = f'--allow-sqlite-write=drafts={database}'
         route = f'--allow-http-sqlite-write=drafts@{origin}#POST:drafts.discount'
         scope = f'--allow-http-sqlite-write-scope=drafts@{origin}#POST:drafts.discount'
-        denied = subprocess.run(base + [route, scope], capture_output=True, timeout=3)
+        read = f'--allow-http-sqlite-transaction-read=drafts@{origin}#POST:drafts.discount'
+        grants = [route, scope, read]
+        denied = subprocess.run(base + grants, capture_output=True, timeout=3)
         assert denied.returncode == 2 and not denied.stdout
-        for required, other in ((route, scope), (scope, route)):
+        for required in grants:
+            others = [grant for grant in grants if grant != required]
             for extra in ([], [required.replace('POST', 'GET')], [required.replace('8444', '8443')],
                           [required + 'x'], [required.replace('https:', 'http:')]):
-                denied = subprocess.run(base + [writer, other] + extra, capture_output=True, timeout=3)
+                denied = subprocess.run(base + [writer] + others + extra, capture_output=True, timeout=3)
                 assert denied.returncode == 2 and not denied.stdout
+        for substitute in ('--allow-sqlite-transaction-read=drafts', f'--allow-http-sqlite-read=drafts@{origin}'):
+            denied = subprocess.run(base + [writer, route, scope, substitute], capture_output=True, timeout=3)
+            assert denied.returncode == 2 and not denied.stdout
 
         def post(status, cents=25, revision=3, source=origin, target=path):
             body = json.dumps({'discountCents': cents, 'expectedRevision': revision})
@@ -58,7 +64,7 @@ with tempfile.TemporaryDirectory(dir='/dev/shm') as directory:
                 assert response.status == status, (response.status, status)
                 response.read()
 
-        with subprocess.Popen(base + [writer, route, scope]) as server:
+        with subprocess.Popen(base + [writer] + grants) as server:
             try:
                 for attempt in range(100):
                     try:
@@ -88,6 +94,16 @@ with tempfile.TemporaryDirectory(dir='/dev/shm') as directory:
                 post(409, cents=99)
                 assert db.execute('SELECT * FROM drafts ORDER BY number').fetchall() == [
                     ('DRAFT-001', 25, 4), ('DRAFT-002', 50, 3)]
+                assert db.execute('SELECT * FROM discount_adjustments').fetchall() == [('DRAFT-001', 4, 25)]
+
+                # SQLite now stores the pending discount as text. The typed read must undo the update.
+                db.executescript('''
+                    ALTER TABLE drafts RENAME COLUMN discount_cents TO previous_cents;
+                    ALTER TABLE drafts ADD COLUMN discount_cents TEXT;
+                    UPDATE drafts SET discount_cents = previous_cents;
+                ''')
+                post(500, cents=60, revision=4)
+                assert db.execute("SELECT discount_cents, revision FROM drafts WHERE number='DRAFT-001'").fetchone() == ('25', 4)
                 assert db.execute('SELECT * FROM discount_adjustments').fetchall() == [('DRAFT-001', 4, 25)]
             finally:
                 server.terminate()
