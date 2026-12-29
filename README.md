@@ -8,7 +8,9 @@ With `kin` and `blood` on your path, run `./test.sh` to build the commands, chec
 
 The optional [listener](bin/serve.kin) validates its routes once before opening the socket. Each request reuses the router and uses the same invoice calculator as the CLI. Kin sets `Cache-Control: no-store` on every session listener response, including errors.
 
-`maxConnections: 4` lets the listener handle up to four HTTPS connections at once, including TLS handshakes. A complete request can pass a slow upload. `maxHandlers: 1` keeps session checks, handler execution and session updates in order. Kin rejects higher handler counts on session listeners.
+`maxConnections: 4` lets the listener handle up to four HTTPS connections at once, including TLS handshakes. `maxHandlers: 2` lets a second browser use the calculator while the first saves a default. Kin processes requests for the same live session one at a time, in the order it finishes reading them.
+
+One more request for that session can wait up to a second without occupying a handler. A third overlapping request or a wait timeout returns 503. Kin rechecks the session and CSRF proof before a waiting write runs.
 
 Clients can reuse one HTTPS connection for up to 50 requests, including the first. Kin closes idle connections after 1.5 seconds, or sooner if a waiting client needs a slot. Kin reads cookies separately for each request and checks the Origin and CSRF proof on every write.
 
