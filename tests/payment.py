@@ -10,6 +10,7 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
     writer = f'--allow-sqlite-write=payments={db}'
     reader = '--allow-sqlite-transaction-read=payments'
     command = ['./build/record-payment', writer, reader]
+    outstanding = ['./build/outstanding', f'--allow-sqlite-live-read=payments={db}']
     with closing(sqlite3.connect(db)) as connection:
         connection.executescript('''
             PRAGMA journal_mode=WAL;
@@ -18,6 +19,15 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
             INSERT INTO invoices VALUES ('INV-001', 0), ('INV-002', 1);
             INSERT INTO receipts VALUES ('PAY-001', 'INV-002');
         ''')
+        connection.execute("UPDATE invoices SET paid = 1 WHERE number = 'INV-001'")
+        assert connection.in_transaction
+        pending = subprocess.run(outstanding, capture_output=True, check=True, timeout=10)
+        assert pending.stdout == b'INV-001\n' and not pending.stderr
+        connection.rollback()
+
+    for grants in ([], [writer], [reader], [f'--allow-sqlite-read=payments={db}']):
+        denied = subprocess.run([outstanding[0], *grants], capture_output=True)
+        assert denied.returncode == 2 and not denied.stdout
 
     conflict = subprocess.run(command, capture_output=True)
     assert conflict.returncode == 1 and not conflict.stdout
@@ -47,6 +57,8 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
     success = subprocess.run(command, capture_output=True, check=True)
     assert success.stdout == b'Receipts recorded: 1\n' and not success.stderr
     print(success.stdout.decode(), end='')
+    settled = subprocess.run(outstanding, capture_output=True, check=True)
+    assert settled.stdout == b'No outstanding invoices.\n' and not settled.stderr
     repeat = subprocess.run(command, capture_output=True)
     assert repeat.returncode == 1 and not repeat.stdout
     assert repeat.stderr == b'Invoice is not outstanding.\n'

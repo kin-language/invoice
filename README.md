@@ -317,6 +317,7 @@ Changing `DRAFT-001` to `DRAFT-003` also updates its lines through `ON UPDATE CA
 
 ```sh
 kin build bin/record-payment.kin
+kin build bin/outstanding.kin
 python3 tests/payment.py
 ```
 
@@ -325,6 +326,12 @@ The fixture grants `--allow-sqlite-write=payments=PATH` and `--allow-sqlite-tran
 The fixture first assigns `PAY-001` to another invoice. The insert fails, and the closure deliberately handles that error by returning `Ok(0)`. Kin still reports the constraint failure to the caller and rolls back the paid flag. Next, an existing receipt for `INV-001` makes the new receipt exceed `maxRows: 1`. Kin returns `TransactionFailure::Read` and rolls back both writes.
 
 With the conflicts removed, both writes commit and the command prints `Receipts recorded: 1`. A repeat attempt finds no outstanding invoice and aborts before inserting another receipt. The fixture checks both tables and removes the temporary database. No payment service is involved.
+
+## List outstanding invoices without a writer grant
+
+[outstanding](bin/outstanding.kin) uses `Sqlite::liveAll` to list unpaid invoice numbers in order. The [payment fixture](#record-a-payment-and-receipt-together) runs it with `--allow-sqlite-live-read=payments=PATH` against the same local WAL database. While another connection holds an uncommitted payment, the list still shows `INV-001`. After `record-payment` commits, the list is empty.
+
+Each query sees committed data as of that query. Use the transaction reads above to verify pending changes. More than 100 outstanding invoices cause an error rather than a partial list. Kin permits only `SELECT` with this grant, but SQLite may need writable files for locking and shared memory. Use a [snapshot](#read-a-sqlite-snapshot) for read-only files.
 
 ## Save an invoice atomically
 
