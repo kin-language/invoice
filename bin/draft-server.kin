@@ -1,0 +1,73 @@
+use Kin\Cli\ExitStatus;
+use Kin\Database\RequestWriteFailure;
+use Kin\Database\SqliteWriteFailure;
+use Kin\Database\SqliteWriteRoute;
+use Kin\Database\SqliteWriter;
+use Kin\Http\HttpFailure;
+use Kin\Http\Method;
+use Kin\Http\Request;
+use Kin\Http\Response;
+use Kin\Http\Route;
+use Kin\Http\RouteMatch;
+use Kin\Http\Router;
+use Kin\Http\Server;
+
+#[Json]
+#[Record]
+final class DiscountEdit
+{
+    public Int $discountCents;
+    public Int $expectedRevision;
+}
+
+#[Effects(Effect::SqliteWrite, Effect::HttpSqliteWrite)]
+function discount(Request $request, RouteMatch<String> $hit, SqliteWriter $db): Result<Response, HttpFailure>
+{
+    ?DiscountEdit $edit = match ($request->json<DiscountEdit>()) {
+        Ok($value) => $value,
+        Err($error) => null,
+    };
+    if ($edit == null) { return Response::empty(400); }
+    if ($edit->discountCents < 0 || $edit->expectedRevision < 0 || $edit->expectedRevision == 9223372036854775807) {
+        return Response::empty(422);
+    }
+    $result = $db->execute(
+        'UPDATE drafts SET discount_cents = ?, revision = ? WHERE number = ? AND revision = ?',
+        [$edit->discountCents, $edit->expectedRevision + 1, $hit->action, $edit->expectedRevision],
+        maxChanges: 1,
+    );
+    return match ($result) {
+        Ok($count) => match ($count == 1) { true => Response::empty(204), false => Response::empty(409) },
+        Err(RequestWriteFailure::Database($error)) => match ($error) {
+            SqliteWriteFailure::Busy => Response::empty(503),
+            SqliteWriteFailure::Constraint => Response::empty(409),
+            SqliteWriteFailure::TooManyChanges => Response::empty(500),
+            SqliteWriteFailure::TooLarge => Response::empty(413),
+            SqliteWriteFailure::Query => Response::empty(500),
+            SqliteWriteFailure::Io => Response::empty(500),
+            SqliteWriteFailure::CommitUnknown => Response::empty(500),
+        },
+        Err(RequestWriteFailure::AlreadyAttempted) => Response::empty(500),
+    };
+}
+
+#[Effects(Effect::SqliteWrite, Effect::HttpSqliteWrite)]
+function handle(Request $request, Router<String> $router, SqliteWriteRoute $route): Result<Response, HttpFailure>
+{
+    return $router->dispatchWrite($request, $route, discount(...), middleware: []);
+}
+
+#[Effects(Effect::HttpsListen, Effect::SqliteWrite, Effect::HttpSqliteWrite)]
+return match (Router::create([
+    new Route(Method::Post, '/drafts/DRAFT-001/discount', 'DRAFT-001', name: 'drafts.discount'),
+])) {
+    Err($error) => ExitStatus::Failure,
+    Ok($router) => match (Server::serveHttps(handle(...), router: $router,
+        writer: 'drafts', writeRoute: 'drafts.discount', listen: '127.0.0.1:8444', identity: 'editor',
+        maxConnections: 4, maxHandlers: 2, maxRequestsPerConnection: 10, idleTimeoutMs: 3000,
+        maxBodyBytes: 1024, handshakeTimeoutMs: 3000, readTimeoutMs: 5000, writeTimeoutMs: 5000,
+        drainTimeoutMs: 5000)) {
+        Ok($served) => ExitStatus::Success,
+        Err($error) => ExitStatus::Failure,
+    },
+};

@@ -311,6 +311,19 @@ The fixture creates a separate SQLite database in write-ahead logging (WAL) mode
 
 Changing `DRAFT-001` to `DRAFT-003` also updates its lines through `ON UPDATE CASCADE`. With three lines, the four changes exceed `maxChanges: 3`, so Kin rolls back the entire update. The fixture removes one line and tries again. The command prints `Drafts renumbered: 1` because only the draft counts toward the reported total. Running it again finds no matching draft and reports zero. If Kin cannot confirm a commit, check the stored numbers before retrying.
 
+## Edit a draft discount over loopback HTTPS
+
+The optional [draft server](bin/draft-server.kin) accepts one named POST route, `drafts.discount`. Run the [disposable test](tests/draft-server.py) on Linux with port 8444 free and the `http` and `bsqlite` packages cached. It creates a temporary TLS identity and a private WAL database under `/dev/shm`, verifies the certificate, then stops the server and removes both.
+
+```sh
+kin build bin/draft-server.kin
+python3 tests/draft-server.py
+```
+
+The test sends `POST /drafts/DRAFT-001/discount` with `Origin: https://127.0.0.1:8444`, `Content-Type: application/json` and `{"discountCents":25,"expectedRevision":3}`. The update matches the draft number and revision and allows one changed row. Success returns 204 and advances the revision to 4. A stale or missing draft returns 409. A busy writer returns 503. Check the stored revision before retrying a lost response.
+
+The fixture grants `--allow-sqlite-write=drafts=PATH` and `--allow-http-sqlite-write=drafts@https://127.0.0.1:8444#POST:drafts.discount` alongside the HTTPS listener and identity grants. **Origin checks do not authenticate callers.** Use synthetic data on private loopback only. Other local processes can submit edits.
+
 ## Record a payment and receipt together
 
 [record-payment](bin/record-payment.kin) marks `INV-001` paid and inserts receipt `PAY-001` in one `Sqlite::transaction`. Before committing, `$tx->one<PaymentState>` checks the new paid flag and `$tx->all<Receipt>` verifies that the invoice has exactly one receipt with the expected reference. The two reads use the same connection and consume none of the `maxChanges: 2` budget. Run the [disposable WAL fixture](tests/payment.py) from the project root:

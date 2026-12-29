@@ -8,6 +8,7 @@ diff -u expected.txt build/actual.txt
 # Check the optional listeners without binding a port or fetching server packages.
 "${KIN:-kin}" check bin/serve.kin
 "${KIN:-kin}" check bin/payment-server.kin
+"${KIN:-kin}" check bin/draft-server.kin
 
 "${KIN:-kin}" build bin/import-sqlite.kin
 python3 tests/sqlite.py
