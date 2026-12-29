@@ -1,5 +1,5 @@
+use App\Billing\PaymentInvoice;
 use App\Billing\PaymentReport;
-use App\Billing\PaymentState;
 use App\Billing\Receipt;
 use Kin\Cli\ExitStatus;
 use Kin\Database\ReadTransactionFailure;
@@ -9,14 +9,14 @@ use Kin\IO\Stderr;
 #[Effects(Effect::SqliteLiveRead, Effect::SqliteReadScope, Effect::Stdout, Effect::Stderr)]
 $number = 'INV-001';
 $result = Sqlite::readTransaction<PaymentReport, String>('payments', fn ($tx) {
-    $invoice = $tx->one<PaymentState>('SELECT paid FROM invoices WHERE number = ?', [$number])?;
-    ?Bool $paid = match ($invoice) { Some($state) => $state->paid, None => null };
-    if ($paid == null) { return Err(ReadTransactionFailure::Aborted("Invoice not found.\n")); }
+    $row = $tx->one<PaymentInvoice>('SELECT id, paid FROM invoices WHERE number = ?', [$number])?;
+    ?PaymentInvoice $invoice = match ($row) { Some($state) => $state, None => null };
+    if ($invoice == null) { return Err(ReadTransactionFailure::Aborted("Invoice not found.\n")); }
     $receipts = $tx->all<Receipt>(
-        'SELECT reference FROM receipts WHERE invoice_number = ? ORDER BY reference',
-        [$number], maxRows: 100,
+        'SELECT reference FROM receipts WHERE invoice_id = ? ORDER BY reference',
+        [$invoice->id], maxRows: 100,
     )?;
-    return Ok(PaymentReport::fromPayment($paid, $receipts));
+    return Ok(PaymentReport::fromPayment($invoice->paid, $receipts));
 });
 
 ($ok, $message) = match ($result) {

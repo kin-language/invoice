@@ -1,12 +1,11 @@
 import sqlite3
 import subprocess
 import tempfile
-from contextlib import closing
-from pathlib import Path
+from payment_fixture import connect, create_payments
 
 
 with tempfile.TemporaryDirectory(dir='build') as directory:
-    db = Path(directory) / 'payments.db'
+    db = create_payments(directory, 'PAY-001')
     writer = f'--allow-sqlite-write=payments={db}'
     reader = '--allow-sqlite-transaction-read=payments'
     command = ['./build/record-payment', writer, reader]
@@ -14,16 +13,24 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
     scope = '--allow-sqlite-read-scope=payments'
     outstanding = ['./build/outstanding', live]
     report = ['./build/payment-report', live, scope]
-    with closing(sqlite3.connect(db)) as connection:
-        connection.executescript('''
-            PRAGMA journal_mode=WAL;
-            CREATE TABLE invoices(number TEXT PRIMARY KEY, paid INTEGER NOT NULL);
-            CREATE TABLE receipts(reference TEXT PRIMARY KEY, invoice_number TEXT REFERENCES invoices(number));
-            INSERT INTO invoices VALUES ('INV-001', 0), ('INV-002', 1);
-            INSERT INTO receipts VALUES ('PAY-001', 'INV-002');
-        ''')
+    with connect(db) as connection:
+        for statement in (
+            "INSERT INTO invoices (number, paid) VALUES ('INV-001', 1)",
+            'UPDATE invoices SET paid = -1 WHERE id = 17',
+            'UPDATE invoices SET paid = 2 WHERE id = 17',
+            'UPDATE invoices SET paid = 0.5 WHERE id = 17',
+            "INSERT INTO receipts VALUES ('ORPHAN', 99)",
+            'DELETE FROM invoices WHERE id = 42',
+        ):
+            try:
+                connection.execute(statement)
+            except sqlite3.IntegrityError:
+                continue
+            raise AssertionError(statement)
+
+        connection.execute('BEGIN IMMEDIATE')
         connection.execute("UPDATE invoices SET paid = 1 WHERE number = 'INV-001'")
-        connection.execute("INSERT INTO receipts VALUES ('PAY-PENDING', 'INV-001')")
+        connection.execute("INSERT INTO receipts VALUES ('PAY-PENDING', 17)")
         assert connection.in_transaction
         pending = subprocess.run(outstanding, capture_output=True, check=True, timeout=10)
         assert pending.stdout == b'INV-001\n' and not pending.stderr
@@ -42,21 +49,21 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
     conflict = subprocess.run(command, capture_output=True)
     assert conflict.returncode == 1 and not conflict.stdout
     assert conflict.stderr == b'Receipt conflict. Payment rolled back.\n'
-    with closing(sqlite3.connect(db)) as connection:
+    with connect(db) as connection:
         assert connection.execute('SELECT * FROM invoices ORDER BY number').fetchall() == [
-            ('INV-001', 0), ('INV-002', 1)]
-        assert connection.execute('SELECT * FROM receipts').fetchall() == [('PAY-001', 'INV-002')]
-        connection.executescript("UPDATE receipts SET reference = 'PAY-002' WHERE invoice_number = 'INV-002';")
-        connection.executescript("INSERT INTO receipts VALUES ('PAY-OLD', 'INV-001');")
+            (17, 'INV-001', 0), (42, 'INV-002', 1)]
+        assert connection.execute('SELECT * FROM receipts').fetchall() == [('PAY-001', 42)]
+        connection.execute("UPDATE receipts SET reference = 'PAY-002' WHERE invoice_id = 42")
+        connection.execute("INSERT INTO receipts VALUES ('PAY-OLD', 17)")
 
     # The new receipt would be the second for this invoice, exceeding maxRows: 1.
     overflow = subprocess.run(command, capture_output=True)
     assert overflow.returncode == 1 and not overflow.stdout
     assert overflow.stderr == b'Could not read payment. Payment rolled back.\n'
-    with closing(sqlite3.connect(db)) as connection:
+    with connect(db) as connection:
         assert connection.execute("SELECT paid FROM invoices WHERE number = 'INV-001'").fetchone() == (0,)
         assert connection.execute('SELECT * FROM receipts ORDER BY reference').fetchall() == [
-            ('PAY-002', 'INV-002'), ('PAY-OLD', 'INV-001')]
+            ('PAY-002', 42), ('PAY-OLD', 17)]
         connection.executescript("DELETE FROM receipts WHERE reference = 'PAY-OLD';")
 
     for grants in ([writer], [reader], [writer, '--allow-sqlite-transaction-read=drafts'],
@@ -75,8 +82,8 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
     repeat = subprocess.run(command, capture_output=True)
     assert repeat.returncode == 1 and not repeat.stdout
     assert repeat.stderr == b'Invoice is not outstanding.\n'
-    with closing(sqlite3.connect(db)) as connection:
+    with connect(db) as connection:
         assert connection.execute('SELECT * FROM invoices ORDER BY number').fetchall() == [
-            ('INV-001', 1), ('INV-002', 1)]
+            (17, 'INV-001', 1), (42, 'INV-002', 1)]
         assert connection.execute('SELECT * FROM receipts ORDER BY reference').fetchall() == [
-            ('PAY-001', 'INV-001'), ('PAY-002', 'INV-002')]
+            ('PAY-001', 17), ('PAY-002', 42)]

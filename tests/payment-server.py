@@ -1,22 +1,12 @@
-import sqlite3
 import subprocess
 import tempfile
 import time
 from contextlib import closing
 from http.client import HTTPConnection
-from pathlib import Path
+from payment_fixture import connect, create_payments
 
 
-with tempfile.TemporaryDirectory(dir='build') as directory, closing(
-    sqlite3.connect(Path(directory) / 'payments.db', isolation_level=None)
-) as db:
-    db.executescript('''
-        PRAGMA journal_mode=WAL;
-        CREATE TABLE invoices(number TEXT PRIMARY KEY, paid INTEGER NOT NULL);
-        CREATE TABLE receipts(reference TEXT PRIMARY KEY, invoice_number TEXT);
-        INSERT INTO invoices VALUES ('INV-001', 0), ('INV-002', 1);
-        INSERT INTO receipts VALUES ('PAY-002', 'INV-002');
-    ''')
+with tempfile.TemporaryDirectory(dir='build') as directory, connect(create_payments(directory, 'PAY-002')) as db:
     base = ['./build/payment-server', '--allow-http-listen=127.0.0.1:8080',
             f'--allow-sqlite-live-read=payments={directory}/payments.db']
     grant = '--allow-http-sqlite-read=payments@http://127.0.0.1:8080'
@@ -55,7 +45,7 @@ with tempfile.TemporaryDirectory(dir='build') as directory, closing(
             check(path, 200, b'{"paid":false}')
             db.execute('BEGIN IMMEDIATE')
             db.execute("UPDATE invoices SET paid = 1 WHERE number = 'INV-001'")
-            db.execute("INSERT INTO receipts VALUES ('PAY-003', 'INV-001'), ('PAY-001', 'INV-001')")
+            db.execute("INSERT INTO receipts VALUES ('PAY-003', 17), ('PAY-001', 17)")
             check(path, 200, b'{"paid":false}')
             check(report, 200, b'{"status":"unpaid","receipts":[]}')
             db.commit()

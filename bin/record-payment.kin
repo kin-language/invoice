@@ -1,4 +1,4 @@
-use App\Billing\PaymentState;
+use App\Billing\PaymentInvoice;
 use App\Billing\Receipt;
 use Kin\Cli\ExitStatus;
 use Kin\Database\Sqlite;
@@ -21,24 +21,27 @@ $result = Sqlite::transaction<Int, PaymentError>(
         if ($changed != 1) {
             return Err(TransactionFailure::Aborted(PaymentError::NotOutstanding));
         }
+        $row = $tx->one<PaymentInvoice>('SELECT id, paid FROM invoices WHERE number = ?', [$number])?;
+        ?PaymentInvoice $invoice = match ($row) { Some($state) => $state, None => null };
+        if ($invoice == null || !$invoice->paid) {
+            return Err(TransactionFailure::Aborted(PaymentError::VerificationFailed));
+        }
         // Even a handled insert failure forces the outer transaction to roll back.
         $receipts = match ($tx->execute(
-            'INSERT INTO receipts (reference, invoice_number) VALUES (?, ?)',
-            [$reference, $number],
+            'INSERT INTO receipts (reference, invoice_id) VALUES (?, ?)',
+            [$reference, $invoice->id],
         )) {
             Ok($count) => $count,
             Err($error) => 0,
         };
         if ($receipts == 0) { return Ok(0); }
 
-        $invoice = $tx->one<PaymentState>('SELECT paid FROM invoices WHERE number = ?', [$number])?;
-        $paid = match ($invoice) { Some($state) => $state->paid, None => false };
         $rows = $tx->all<Receipt>(
-            'SELECT reference FROM receipts WHERE invoice_number = ?',
-            [$number], maxRows: 1,
+            'SELECT reference FROM receipts WHERE invoice_id = ?',
+            [$invoice->id], maxRows: 1,
         )?;
         $matches = match ($rows->first()) { Some($receipt) => $receipt->reference == $reference, None => false };
-        if (!$paid || !$matches) {
+        if (!$matches) {
             return Err(TransactionFailure::Aborted(PaymentError::VerificationFailed));
         }
         return Ok($rows->count());

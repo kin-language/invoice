@@ -1,0 +1,9 @@
+namespace App\Billing;
+
+#[Row]
+#[Record]
+final class PaymentInvoice
+{
+    public Int $id;
+    public Bool $paid;
+}

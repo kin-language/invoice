@@ -341,7 +341,7 @@ The fixture supplies these four database grants alongside the HTTPS listener and
 
 ## Record a payment and receipt together
 
-[record-payment](bin/record-payment.kin) marks `INV-001` paid and inserts receipt `PAY-001` in one `Sqlite::transaction`. Before committing, `$tx->one<PaymentState>` checks the new paid flag and `$tx->all<Receipt>` verifies that the invoice has exactly one receipt with the expected reference. The two reads use the same connection and consume none of the `maxChanges: 2` budget. Run the [disposable WAL fixture](tests/payment.py) from the project root:
+[record-payment](bin/record-payment.kin) marks `INV-001` paid and inserts receipt `PAY-001` in one `Sqlite::transaction`. `$tx->one<PaymentInvoice>` checks the new paid flag and gets the invoice ID for the insert. Before commit, `$tx->all<Receipt>` verifies that the invoice has exactly one receipt with the expected reference. The two reads use the same connection and consume none of the `maxChanges: 2` budget. Run the [disposable WAL fixture](tests/payment.py) from the project root:
 
 ```sh
 kin build bin/record-payment.kin
@@ -349,6 +349,8 @@ kin build bin/outstanding.kin
 kin build bin/payment-report.kin
 python3 tests/payment.py
 ```
+
+Both the CLI and HTTP fixtures apply the [payments migration](database/migrations/payments/0001_create_payments.kin) to a fresh, empty WAL database. Run `kin migrate plan payments` to inspect it. Invoice numbers and receipt references are unique. `paid` accepts only integers 0 and 1. Each receipt must reference an existing invoice ID, and deleting an invoice with receipts fails so its payment history survives. The [fixture](tests/payment_fixture.py) enables foreign keys on every Python connection. Only the migration command gets `--allow-sqlite-migrate=payments=PATH`.
 
 The fixture grants `--allow-sqlite-write=payments=PATH` and `--allow-sqlite-transaction-read=payments`. The second grant names the writer and takes no path. Neither grant works alone, and a snapshot grant cannot replace the transaction read grant.
 

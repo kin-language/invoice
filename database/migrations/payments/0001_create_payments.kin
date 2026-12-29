@@ -1,0 +1,16 @@
+use Kin\Database\Schema;
+
+return [
+    Schema::create('invoices', [
+        Schema::id('id'),
+        Schema::text('number'),
+        Schema::integer('paid', min: 0, max: 1),
+    ]),
+    Schema::unique('invoices', 'invoices_number', ['number']),
+    Schema::create('receipts', [
+        Schema::text('reference'),
+        Schema::foreignId('invoice_id', 'invoices', 'id'),
+    ]),
+    Schema::unique('receipts', 'receipts_reference', ['reference']),
+    Schema::index('receipts', 'receipts_by_invoice', ['invoice_id']),
+];
