@@ -89,6 +89,10 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         assert connection.execute('SELECT * FROM receipts ORDER BY reference').fetchall() == [
             ('PAY-001', 17, 'unspecified'), ('PAY-002', 42, 'import')]
 
+        connection.execute("INSERT INTO receipts (reference, invoice_id) VALUES ('PAY-003', 17), ('PAY-000', 17)")
+        ordered = subprocess.run(report, capture_output=True, check=True)
+        assert ordered.stdout == b'INV-001: paid\nReceipts: PAY-000, PAY-001, PAY-003\n' and not ordered.stderr
+
         numbers = [f'INV-{n:03}' for n in range(100, 200)]
         connection.executemany('INSERT INTO invoices (number, paid) VALUES (?, 0)',
                                [(number,) for number in reversed(numbers)])

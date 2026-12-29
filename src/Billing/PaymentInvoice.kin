@@ -5,5 +5,17 @@ namespace App\Billing;
 final class PaymentInvoice
 {
     public Int $id;
-    public Bool $paid;
+    public Int $paid;
+
+    #[Validate]
+    private static function validate(Int $id, Int $paid): ?PaymentInvoiceError
+    {
+        if ($paid != 0 && $paid != 1) { return PaymentInvoiceError::InvalidPaidFlag; }
+        return null;
+    }
+
+    public function isPaid(): Bool
+    {
+        return $this->paid == 1;
+    }
 }

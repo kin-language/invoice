@@ -31,7 +31,7 @@ function respond(Request $request, RouteMatch<Action> $hit, SqliteReader $db): R
                 'SELECT reference FROM receipts WHERE invoice_id = ? ORDER BY reference',
                 [$invoice->id], maxRows: 100,
             )?;
-            return Ok(PaymentReport::fromPayment($invoice->paid, $receipts));
+            return Ok(PaymentReport::fromPayment($invoice->isPaid(), $receipts));
         });
         return match ($report) {
             Ok($value) => Response::json($value),
