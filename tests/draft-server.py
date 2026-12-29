@@ -27,6 +27,8 @@ with tempfile.TemporaryDirectory(dir='/dev/shm') as directory:
             PRAGMA journal_mode=WAL;
             CREATE TABLE drafts(number TEXT PRIMARY KEY, discount_cents INTEGER, revision INTEGER,
                                 UNIQUE(number, revision));
+            CREATE TABLE discount_adjustments(draft TEXT REFERENCES drafts(number), revision INTEGER,
+                                              discount_cents INTEGER, PRIMARY KEY(draft, revision));
             CREATE TABLE previews(number TEXT, revision INTEGER,
                 FOREIGN KEY(number, revision) REFERENCES drafts(number, revision) ON UPDATE CASCADE);
             INSERT INTO drafts VALUES ('DRAFT-001', 0, 3), ('DRAFT-002', 50, 3);
@@ -38,10 +40,14 @@ with tempfile.TemporaryDirectory(dir='/dev/shm') as directory:
                 f'--allow-tls-chain=editor={cert}', f'--allow-tls-key=editor={key}']
         writer = f'--allow-sqlite-write=drafts={database}'
         route = f'--allow-http-sqlite-write=drafts@{origin}#POST:drafts.discount'
-        for grants in ([writer], [route], [writer, route.replace('POST', 'GET')],
-                       [writer, route.replace('8444', '8443')], [writer, route + 'x']):
-            denied = subprocess.run(base + grants, capture_output=True, timeout=3)
-            assert denied.returncode == 2 and not denied.stdout
+        scope = f'--allow-http-sqlite-write-scope=drafts@{origin}#POST:drafts.discount'
+        denied = subprocess.run(base + [route, scope], capture_output=True, timeout=3)
+        assert denied.returncode == 2 and not denied.stdout
+        for required, other in ((route, scope), (scope, route)):
+            for extra in ([], [required.replace('POST', 'GET')], [required.replace('8444', '8443')],
+                          [required + 'x'], [required.replace('https:', 'http:')]):
+                denied = subprocess.run(base + [writer, other] + extra, capture_output=True, timeout=3)
+                assert denied.returncode == 2 and not denied.stdout
 
         def post(status, cents=25, revision=3, source=origin, target=path):
             body = json.dumps({'discountCents': cents, 'expectedRevision': revision})
@@ -52,7 +58,7 @@ with tempfile.TemporaryDirectory(dir='/dev/shm') as directory:
                 assert response.status == status, (response.status, status)
                 response.read()
 
-        with subprocess.Popen(base + [writer, route]) as server:
+        with subprocess.Popen(base + [writer, route, scope]) as server:
             try:
                 for attempt in range(100):
                     try:
@@ -65,9 +71,16 @@ with tempfile.TemporaryDirectory(dir='/dev/shm') as directory:
                 post(400, cents='25')
                 post(422, cents=-1)
                 post(422, revision=2**63 - 1)
-                post(500)  # Updating the preview too would exceed maxChanges: 1.
+                post(500)  # The preview cascade leaves no room for the adjustment.
                 assert db.execute('SELECT * FROM previews').fetchall() == [('DRAFT-001', 3)]
+                assert not db.execute('SELECT * FROM discount_adjustments').fetchall()
                 db.execute('DELETE FROM previews')
+                db.execute("INSERT INTO discount_adjustments VALUES ('DRAFT-001', 4, 75)")
+                post(409)  # The revision matches, but the second statement conflicts.
+                assert db.execute('SELECT * FROM drafts ORDER BY number').fetchall() == [
+                    ('DRAFT-001', 0, 3), ('DRAFT-002', 50, 3)]
+                assert db.execute('SELECT * FROM discount_adjustments').fetchall() == [('DRAFT-001', 4, 75)]
+                db.execute('DELETE FROM discount_adjustments')
                 db.execute('BEGIN IMMEDIATE')
                 post(503)
                 db.rollback()
@@ -75,7 +88,8 @@ with tempfile.TemporaryDirectory(dir='/dev/shm') as directory:
                 post(409, cents=99)
                 assert db.execute('SELECT * FROM drafts ORDER BY number').fetchall() == [
                     ('DRAFT-001', 25, 4), ('DRAFT-002', 50, 3)]
+                assert db.execute('SELECT * FROM discount_adjustments').fetchall() == [('DRAFT-001', 4, 25)]
             finally:
                 server.terminate()
                 assert server.wait(timeout=7) == 0
-    print('DRAFT-001: 25 cents off at revision 4. Stale edit rejected.')
+    print('DRAFT-001: 25 cents off at revision 4, one adjustment recorded. Stale edit rejected.')

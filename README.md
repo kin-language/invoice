@@ -320,9 +320,19 @@ kin build bin/draft-server.kin
 python3 tests/draft-server.py
 ```
 
-The test sends `POST /drafts/DRAFT-001/discount` with `Origin: https://127.0.0.1:8444`, `Content-Type: application/json` and `{"discountCents":25,"expectedRevision":3}`. The update matches the draft number and revision and allows one changed row. Success returns 204 and advances the revision to 4. A stale or missing draft returns 409. A busy writer returns 503. Check the stored revision before retrying a lost response.
+The test sends `POST /drafts/DRAFT-001/discount` with `Origin: https://127.0.0.1:8444`, `Content-Type: application/json` and `{"discountCents":25,"expectedRevision":3}`. One write-only transaction updates the matching draft and records the new discount in `discount_adjustments`. Only after both writes commit does the route return 204. The draft and adjustment now agree on revision 4 and 25 cents off.
 
-The fixture grants `--allow-sqlite-write=drafts=PATH` and `--allow-http-sqlite-write=drafts@https://127.0.0.1:8444#POST:drafts.discount` alongside the HTTPS listener and identity grants. **Origin checks do not authenticate callers.** Use synthetic data on private loopback only. Other local processes can submit edits.
+The two writes share `maxChanges: 2`. A cascading preview update would make three changes, so the transaction rolls back. A conflicting adjustment also rolls back the draft update and returns 409. A stale or missing draft returns 409 before the insert. A busy writer returns 503. Check the stored revision and adjustment before retrying a lost response.
+
+The fixture supplies these three database grants alongside the HTTPS listener and identity grants. Both route grants must match the same origin, method and route name:
+
+```text
+--allow-sqlite-write=drafts=PATH
+--allow-http-sqlite-write=drafts@https://127.0.0.1:8444#POST:drafts.discount
+--allow-http-sqlite-write-scope=drafts@https://127.0.0.1:8444#POST:drafts.discount
+```
+
+**Origin checks do not authenticate callers.** Use synthetic data on private loopback only. Other local processes can submit edits.
 
 ## Record a payment and receipt together
 
