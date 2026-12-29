@@ -275,7 +275,8 @@ return match (Router::create([
 ])) {
     Err($failure) => ExitStatus::Failure,
     Ok($table) => match (Server::serveHttps(handle(...), router: $table, state: new SplitDefaults(4),
-        listen: '127.0.0.1:8443', identity: 'invoice', session: 'invoice', maxBodyBytes: 1048576,
+        listen: '127.0.0.1:8443', identity: 'invoice', session: 'invoice',
+        maxConnections: 4, maxBodyBytes: 1048576,
         handshakeTimeoutMs: 3000, readTimeoutMs: 5000, writeTimeoutMs: 5000,
         readCookies: ['invoice_split_style'], writeCookies: ['invoice_split_style'])) {
         Ok($served) => ExitStatus::Success,
