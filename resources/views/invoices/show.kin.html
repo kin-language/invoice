@@ -1,5 +1,16 @@
 <ul aria-label="Line items">{{ lines }}</ul>
-<section aria-label="Invoice summary">
-    <p>Invoice discount: {{ discount }} cents<br>Shipping: {{ shipping }} cents</p>
-    <h2>Total due: {{ due }} cents</h2>
-</section>
+<table>
+    <caption>Invoice summary</caption>
+    <thead>
+        <tr><th scope="col">Description</th><th scope="col">Amount</th></tr>
+    </thead>
+    <tbody>
+        <tr><th scope="row">Item subtotal</th><td>{{ subtotal }} cents</td></tr>
+        <tr><th scope="row">Less invoice discount</th><td>{{ discount }} cents</td></tr>
+        <tr><th scope="row">Shipping</th><td>{{ shipping }} cents</td></tr>
+    </tbody>
+    <tfoot>
+        <tr><th scope="row">Total due</th><td><strong>{{ due }} cents</strong></td></tr>
+    </tfoot>
+</table>
+{{ split }}

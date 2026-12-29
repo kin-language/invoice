@@ -64,9 +64,15 @@ function invoiceView(Invoice $invoice): Result<HtmlDocument, HtmlFailure>
         $lines[] = invoiceLine($item)?;
     }
     $due = $invoice->total();
-    $discount = $invoice->total(applyInvoiceDiscount: false) - $due;
+    $shipping = $invoice->shipping?->total() ?? 0;
+    $beforeDiscount = $invoice->total(applyInvoiceDiscount: false);
+    $split = match ($due <= 999999999) {
+        true => Html::render('<p>Split this total on the invoice server:</p><pre><code>{{ path }}</code></pre>', path: "/split?cents={$due}")?,
+        false => Html::render('<p>The split calculator accepts up to nine digits in cents.</p>')?,
+    };
     $content = Html::view('invoices.show',
-        lines: $lines->freeze(), discount: $discount, shipping: $invoice->shipping?->total() ?? 0, due: $due)?;
+        lines: $lines->freeze(), subtotal: $beforeDiscount - $shipping,
+        discount: $beforeDiscount - $due, shipping: $shipping, due: $due, split: $split)?;
     return layout(title: 'Invoice', content: $content);
 }
 

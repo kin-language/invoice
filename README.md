@@ -79,9 +79,9 @@ Send two 245-cent pens with a 25-cent discount. Expect `465` followed by a newli
 invoice_write --json '{"items":[{"name":"Pen","unitCents":245,"quantity":2}],"discountCents":25}' "$base/total"
 ```
 
-Send the same invoice to `POST /invoice` for an HTML view. Open `build/invoice.html` in a browser to see the line totals after item discounts, the applied invoice discount, shipping and the total due.
+Send the same invoice to `POST /invoice` for an HTML view. Open `build/invoice.html` in a browser. The summary table shows the item subtotal after line discounts, the applied invoice discount, shipping and the total due. For totals up to nine digits, the `pre` and `code` elements show a path you can copy to the invoice server, such as `/split?cents=465`.
 
-`invoiceLine()` takes a `LineItem` and renders a [row](resources/views/components/invoice-line.kin.html) with an escaped name. The [invoice view](resources/views/invoices/show.kin.html) combines those `Html` fragments with the totals. The [layout](resources/views/layouts/app.kin.html) wraps the view in a page header and main region. `Html::document()` adds the title, language, UTF-8 charset and viewport, and `Response::html()` serves the complete `HtmlDocument`.
+`invoiceLine()` renders each `LineItem` as a [list item](resources/views/components/invoice-line.kin.html) with an escaped name. The [invoice view](resources/views/invoices/show.kin.html) keeps the variable-length list outside the table. Kin checks the entire table in one template, with slots inside cells and literal `scope` attributes for row and column headers. The [layout](resources/views/layouts/app.kin.html) wraps the view in a page header and main region. `Html::document()` adds the title, language, UTF-8 charset and viewport, and `Response::html()` serves the complete `HtmlDocument`.
 
 Rebuild the listener after editing a template. The binary embeds the templates. Only the TLS identity files are needed at startup.
 
