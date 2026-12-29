@@ -7,7 +7,9 @@ from pathlib import Path
 
 with tempfile.TemporaryDirectory(dir='build') as directory:
     db = Path(directory) / 'payments.db'
-    command = ['./build/record-payment', f'--allow-sqlite-write=payments={db}']
+    writer = f'--allow-sqlite-write=payments={db}'
+    reader = '--allow-sqlite-transaction-read=payments'
+    command = ['./build/record-payment', writer, reader]
     with closing(sqlite3.connect(db)) as connection:
         connection.executescript('''
             PRAGMA journal_mode=WAL;
@@ -25,6 +27,22 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
             ('INV-001', 0), ('INV-002', 1)]
         assert connection.execute('SELECT * FROM receipts').fetchall() == [('PAY-001', 'INV-002')]
         connection.executescript("UPDATE receipts SET reference = 'PAY-002' WHERE invoice_number = 'INV-002';")
+        connection.executescript("INSERT INTO receipts VALUES ('PAY-OLD', 'INV-001');")
+
+    # The new receipt would be the second for this invoice, exceeding maxRows: 1.
+    overflow = subprocess.run(command, capture_output=True)
+    assert overflow.returncode == 1 and not overflow.stdout
+    assert overflow.stderr == b'Could not read payment. Payment rolled back.\n'
+    with closing(sqlite3.connect(db)) as connection:
+        assert connection.execute("SELECT paid FROM invoices WHERE number = 'INV-001'").fetchone() == (0,)
+        assert connection.execute('SELECT * FROM receipts ORDER BY reference').fetchall() == [
+            ('PAY-002', 'INV-002'), ('PAY-OLD', 'INV-001')]
+        connection.executescript("DELETE FROM receipts WHERE reference = 'PAY-OLD';")
+
+    for grants in ([writer], [reader], [writer, '--allow-sqlite-transaction-read=drafts'],
+                   [writer, f'--allow-sqlite-read=payments={db}']):
+        denied = subprocess.run([command[0], *grants], capture_output=True)
+        assert denied.returncode == 2 and not denied.stdout
 
     success = subprocess.run(command, capture_output=True, check=True)
     assert success.stdout == b'Receipts recorded: 1\n' and not success.stderr

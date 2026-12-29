@@ -4,9 +4,12 @@ use Kin\Database\SqliteWriteFailure;
 use Kin\Database\TransactionFailure;
 use Kin\IO\Stderr;
 
-enum PaymentError { case NotOutstanding; }
+enum PaymentError { case NotOutstanding; case VerificationFailed; }
 
-#[Effects(Effect::SqliteWrite, Effect::Stdout, Effect::Stderr)]
+#[Row] #[Record] final class PaymentState { public Bool $paid; }
+#[Row] #[Record] final class Receipt { public String $reference; }
+
+#[Effects(Effect::SqliteWrite, Effect::SqliteTransactionRead, Effect::Stdout, Effect::Stderr)]
 $number = 'INV-001';
 $reference = 'PAY-001';
 $result = Sqlite::transaction<Int, PaymentError>(
@@ -27,14 +30,30 @@ $result = Sqlite::transaction<Int, PaymentError>(
             Ok($count) => $count,
             Err($error) => 0,
         };
-        return Ok($receipts);
+        if ($receipts == 0) { return Ok(0); }
+
+        $invoice = $tx->one<PaymentState>('SELECT paid FROM invoices WHERE number = ?', [$number])?;
+        $paid = match ($invoice) { Some($state) => $state->paid, None => false };
+        $rows = $tx->all<Receipt>(
+            'SELECT reference FROM receipts WHERE invoice_number = ?',
+            [$number], maxRows: 1,
+        )?;
+        $matches = match ($rows->first()) { Some($receipt) => $receipt->reference == $reference, None => false };
+        if (!$paid || !$matches) {
+            return Err(TransactionFailure::Aborted(PaymentError::VerificationFailed));
+        }
+        return Ok($rows->count());
     },
     maxChanges: 2,
 );
 
 ($ok, $message) = match ($result) {
     Ok($count) => (true, "Receipts recorded: {$count}\n"),
-    Err(TransactionFailure::Aborted($reason)) => (false, "Invoice is not outstanding.\n"),
+    Err(TransactionFailure::Aborted($reason)) => match ($reason) {
+        PaymentError::NotOutstanding => (false, "Invoice is not outstanding.\n"),
+        PaymentError::VerificationFailed => (false, "Could not verify payment.\n"),
+    },
+    Err(TransactionFailure::Read($error)) => (false, "Could not read payment. Payment rolled back.\n"),
     Err(TransactionFailure::Database($error)) => match ($error) {
         SqliteWriteFailure::Constraint => (false, "Receipt conflict. Payment rolled back.\n"),
         SqliteWriteFailure::CommitUnknown => (false, "Check the invoice and receipt before retrying.\n"),
