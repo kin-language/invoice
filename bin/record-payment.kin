@@ -1,0 +1,54 @@
+use Kin\Cli\ExitStatus;
+use Kin\Database\Sqlite;
+use Kin\Database\SqliteWriteFailure;
+use Kin\Database\TransactionFailure;
+use Kin\IO\Stderr;
+
+enum PaymentError { case NotOutstanding; }
+
+#[Effects(Effect::SqliteWrite, Effect::Stdout, Effect::Stderr)]
+$number = 'INV-001';
+$reference = 'PAY-001';
+$result = Sqlite::transaction<Int, PaymentError>(
+    'payments',
+    fn ($tx) {
+        $changed = $tx->execute(
+            'UPDATE invoices SET paid = ? WHERE number = ? AND paid = ?',
+            [true, $number, false],
+        )?;
+        if ($changed != 1) {
+            return Err(TransactionFailure::Aborted(PaymentError::NotOutstanding));
+        }
+        // Even a handled insert failure forces the outer transaction to roll back.
+        $receipts = match ($tx->execute(
+            'INSERT INTO receipts (reference, invoice_number) VALUES (?, ?)',
+            [$reference, $number],
+        )) {
+            Ok($count) => $count,
+            Err($error) => 0,
+        };
+        return Ok($receipts);
+    },
+    maxChanges: 2,
+);
+
+($ok, $message) = match ($result) {
+    Ok($count) => (true, "Receipts recorded: {$count}\n"),
+    Err(TransactionFailure::Aborted($reason)) => (false, "Invoice is not outstanding.\n"),
+    Err(TransactionFailure::Database($error)) => match ($error) {
+        SqliteWriteFailure::Constraint => (false, "Receipt conflict. Payment rolled back.\n"),
+        SqliteWriteFailure::CommitUnknown => (false, "Check the invoice and receipt before retrying.\n"),
+        SqliteWriteFailure::Busy => (false, "Payment database busy.\n"),
+        SqliteWriteFailure::TooManyChanges => (false, "Payment change limit exceeded.\n"),
+        SqliteWriteFailure::TooLarge => (false, "Payment data too large.\n"),
+        SqliteWriteFailure::Query => (false, "Invalid payment query.\n"),
+        SqliteWriteFailure::Io => (false, "Payment storage unavailable.\n"),
+    },
+    Err(TransactionFailure::TooManyStatements) => (false, "Too many payment statements.\n"),
+};
+if (!$ok) {
+    Stderr::write($message);
+    return ExitStatus::Failure;
+}
+echo $message;
+return ExitStatus::Success;

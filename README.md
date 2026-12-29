@@ -311,6 +311,19 @@ The fixture creates a separate SQLite database in write-ahead logging (WAL) mode
 
 Changing `DRAFT-001` to `DRAFT-003` also updates its lines through `ON UPDATE CASCADE`. With three lines, the four changes exceed `maxChanges: 3`, so Kin rolls back the entire update. The fixture removes one line and tries again. The command prints `Drafts renumbered: 1` because only the draft counts toward the reported total. Running it again finds no matching draft and reports zero. If Kin cannot confirm a commit, check the stored numbers before retrying.
 
+## Record a payment and receipt together
+
+[record-payment](bin/record-payment.kin) marks `INV-001` paid and inserts receipt `PAY-001` in one `Sqlite::transaction`. Both statements share `maxChanges: 2`. Run the [disposable WAL fixture](tests/payment.py) from the project root:
+
+```sh
+kin build bin/record-payment.kin
+python3 tests/payment.py
+```
+
+The fixture first assigns `PAY-001` to another invoice. The insert fails, and the closure deliberately handles that error by returning `Ok(0)`. Kin still reports the constraint failure to the caller and rolls back the paid flag. Only the outer `Ok` confirms a commit.
+
+After the fixture frees the reference, both writes commit and the command prints `Receipts recorded: 1`. A repeat attempt finds no outstanding invoice and aborts before inserting another receipt. The fixture checks both tables and removes the temporary database. No payment service is involved.
+
 ## Save an invoice atomically
 
 Both export commands read one invoice from stdin and save normalized JSON with defaults. `archive` creates a new file and refuses to overwrite it. `latest` creates or atomically replaces the destination. Try both in a fresh directory after `./test.sh`:

@@ -12,6 +12,8 @@ diff -u expected.txt build/actual.txt
 python3 tests/sqlite.py
 "${KIN:-kin}" build bin/renumber-draft.kin
 python3 tests/renumber.py
+"${KIN:-kin}" build bin/record-payment.kin
+python3 tests/payment.py
 
 "${KIN:-kin}" build bin/check-payment-link.kin
 # Exercise launch checks offline. Never grant the requested method and origin.
