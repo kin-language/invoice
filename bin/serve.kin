@@ -211,9 +211,10 @@ function submittedPayers(Request $request): ?Int
 }
 
 #[Pure]
-function sessionReply(Request $request, RouteMatch<Action> $hit, Session<SplitDefaults> $session): Result<SessionReply<SplitDefaults>, HttpFailure>
+function sessionReply(Request $request, RouteMatch<Action> $hit, SplitDefaults $fallback,
+    Session<SplitDefaults> $session): Result<SessionReply<SplitDefaults>, HttpFailure>
 {
-    $defaults = $session->value() ?? new SplitDefaults(4);
+    $defaults = $session->value() ?? $fallback;
     if ($hit->action == Action::DefaultForm) {
         return match (defaultForm($request, $session, $defaults->payers)) {
             Ok($page) => Ok(SessionReply::Keep(Response::html($page)?)),
@@ -251,10 +252,11 @@ function sessionReply(Request $request, RouteMatch<Action> $hit, Session<SplitDe
 }
 
 #[Pure]
-function handle(Request $request, Router<Action> $router, Session<SplitDefaults> $session): Result<SessionReply<SplitDefaults>, HttpFailure>
+function handle(Request $request, Router<Action> $router, SplitDefaults $fallback,
+    Session<SplitDefaults> $session): Result<SessionReply<SplitDefaults>, HttpFailure>
 {
-    return $router->dispatchSession<SplitDefaults>($request,
-        fn ($req, $hit) => sessionReply($req, $hit, $session), middleware: []);
+    return $router->dispatchSessionWith<SplitDefaults, SplitDefaults>($request, $fallback,
+        fn ($req, $hit, $shared) => sessionReply($req, $hit, $shared, $session), middleware: []);
 }
 
 #[Effects(Effect::HttpsListen, Effect::Session)]
@@ -272,7 +274,7 @@ return match (Router::create([
     new Route(Method::Post, '/invoice', Action::View),
 ])) {
     Err($failure) => ExitStatus::Failure,
-    Ok($table) => match (Server::serveHttps(handle(...), router: $table,
+    Ok($table) => match (Server::serveHttps(handle(...), router: $table, state: new SplitDefaults(4),
         listen: '127.0.0.1:8443', identity: 'invoice', session: 'invoice', maxBodyBytes: 1048576,
         handshakeTimeoutMs: 3000, readTimeoutMs: 5000, writeTimeoutMs: 5000,
         readCookies: ['invoice_split_style'], writeCookies: ['invoice_split_style'])) {
