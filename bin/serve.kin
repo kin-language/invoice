@@ -50,10 +50,10 @@ function invoiceLine(LineItem $item): Result<Html, HtmlFailure>
 }
 
 #[Pure]
-function layout(String $title, Html $content): Result<HtmlDocument, HtmlFailure>
+function layout(String $title, String $description, Html $content): Result<HtmlDocument, HtmlFailure>
 {
     $body = Html::view('layouts.app', title: $title, content: $content)?;
-    return Html::document(title: $title, lang: 'en', body: $body);
+    return Html::document(title: $title, lang: 'en', body: $body, description: $description);
 }
 
 #[Pure]
@@ -73,7 +73,7 @@ function invoiceView(Invoice $invoice): Result<HtmlDocument, HtmlFailure>
     $content = Html::view('invoices.show',
         lines: $lines->freeze(), subtotal: $beforeDiscount - $shipping,
         discount: $beforeDiscount - $due, shipping: $shipping, due: $due, split: $split)?;
-    return layout(title: 'Invoice', content: $content);
+    return layout(title: 'Invoice', description: 'Review line items, discounts, shipping and the total due.', content: $content);
 }
 
 #[Pure]
@@ -103,7 +103,7 @@ function splitView(Request $request, String $cents, String $payers, String $resu
 {
     $action = FormAction::sameOrigin($request, $request->url->withoutQuery())?;
     $content = Html::view('invoices.split', action: $action, cents: $cents, payers: $payers, result: $result)?;
-    return layout(title: 'Split an invoice', content: $content);
+    return layout(title: 'Split an invoice', description: 'Divide an invoice among payers in whole cents.', content: $content);
 }
 
 #[Pure]
@@ -181,7 +181,7 @@ function defaultForm(Request $request, Session<SplitDefaults> $session, Int $pay
 {
     $action = FormAction::sameOrigin($request, $request->url->withoutQuery())?;
     $content = Html::view('invoices.defaults', action: $action, csrf: $session->csrf(), payers: "{$payers}")?;
-    return layout(title: 'Default payer count', content: $content);
+    return layout(title: 'Default payer count', description: 'Set the default number of payers for new splits in this session.', content: $content);
 }
 
 #[Pure]
