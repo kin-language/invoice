@@ -10,7 +10,10 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
     writer = f'--allow-sqlite-write=payments={db}'
     reader = '--allow-sqlite-transaction-read=payments'
     command = ['./build/record-payment', writer, reader]
-    outstanding = ['./build/outstanding', f'--allow-sqlite-live-read=payments={db}']
+    live = f'--allow-sqlite-live-read=payments={db}'
+    scope = '--allow-sqlite-read-scope=payments'
+    outstanding = ['./build/outstanding', live]
+    report = ['./build/payment-report', live, scope]
     with closing(sqlite3.connect(db)) as connection:
         connection.executescript('''
             PRAGMA journal_mode=WAL;
@@ -20,10 +23,17 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
             INSERT INTO receipts VALUES ('PAY-001', 'INV-002');
         ''')
         connection.execute("UPDATE invoices SET paid = 1 WHERE number = 'INV-001'")
+        connection.execute("INSERT INTO receipts VALUES ('PAY-PENDING', 'INV-001')")
         assert connection.in_transaction
         pending = subprocess.run(outstanding, capture_output=True, check=True, timeout=10)
         assert pending.stdout == b'INV-001\n' and not pending.stderr
+        before = subprocess.run(report, capture_output=True, check=True, timeout=10)
+        assert before.stdout == b'INV-001: unpaid\nReceipts: none\n' and not before.stderr
         connection.rollback()
+
+    for grants in ([live], [scope], [live, reader], [writer, scope]):
+        denied = subprocess.run([report[0], *grants], capture_output=True)
+        assert denied.returncode == 2 and not denied.stdout
 
     for grants in ([], [writer], [reader], [f'--allow-sqlite-read=payments={db}']):
         denied = subprocess.run([outstanding[0], *grants], capture_output=True)
@@ -59,6 +69,9 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
     print(success.stdout.decode(), end='')
     settled = subprocess.run(outstanding, capture_output=True, check=True)
     assert settled.stdout == b'No outstanding invoices.\n' and not settled.stderr
+    after = subprocess.run(report, capture_output=True, check=True)
+    assert after.stdout == b'INV-001: paid\nReceipts: PAY-001\n' and not after.stderr
+    print(after.stdout.decode(), end='')
     repeat = subprocess.run(command, capture_output=True)
     assert repeat.returncode == 1 and not repeat.stdout
     assert repeat.stderr == b'Invoice is not outstanding.\n'

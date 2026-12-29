@@ -1,0 +1,8 @@
+namespace App\Billing;
+
+#[Row]
+#[Record]
+final class PaymentState
+{
+    public Bool $paid;
+}

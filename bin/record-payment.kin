@@ -1,3 +1,5 @@
+use App\Billing\PaymentState;
+use App\Billing\Receipt;
 use Kin\Cli\ExitStatus;
 use Kin\Database\Sqlite;
 use Kin\Database\SqliteWriteFailure;
@@ -5,9 +7,6 @@ use Kin\Database\TransactionFailure;
 use Kin\IO\Stderr;
 
 enum PaymentError { case NotOutstanding; case VerificationFailed; }
-
-#[Row] #[Record] final class PaymentState { public Bool $paid; }
-#[Row] #[Record] final class Receipt { public String $reference; }
 
 #[Effects(Effect::SqliteWrite, Effect::SqliteTransactionRead, Effect::Stdout, Effect::Stderr)]
 $number = 'INV-001';

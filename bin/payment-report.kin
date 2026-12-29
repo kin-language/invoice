@@ -1,0 +1,48 @@
+use App\Billing\PaymentState;
+use App\Billing\Receipt;
+use Kin\Cli\ExitStatus;
+use Kin\Database\ReadTransactionFailure;
+use Kin\Database\Sqlite;
+use Kin\IO\Stderr;
+
+#[Record]
+final class PaymentReport
+{
+    public String $status;
+    public List<Receipt> $receipts;
+
+    public function references(): String
+    {
+        if ($this->receipts->isEmpty()) { return 'none'; }
+        return $this->receipts->map(fn ($receipt) => $receipt->reference)->join(', ');
+    }
+}
+
+#[Effects(Effect::SqliteLiveRead, Effect::SqliteReadScope, Effect::Stdout, Effect::Stderr)]
+$number = 'INV-001';
+$result = Sqlite::readTransaction<PaymentReport, String>('payments', fn ($tx) {
+    $invoice = $tx->one<PaymentState>('SELECT paid FROM invoices WHERE number = ?', [$number])?;
+    ?Bool $paid = match ($invoice) { Some($state) => $state->paid, None => null };
+    if ($paid == null) { return Err(ReadTransactionFailure::Aborted("Invoice not found.\n")); }
+    $receipts = $tx->all<Receipt>(
+        'SELECT reference FROM receipts WHERE invoice_number = ? ORDER BY reference',
+        [$number], maxRows: 100,
+    )?;
+    $status = 'unpaid';
+    if ($paid) { $status = 'paid'; }
+    return Ok(new PaymentReport($status, $receipts));
+});
+
+($ok, $message) = match ($result) {
+    Ok($report) => (true, $number . ': ' . $report->status . "\nReceipts: " . $report->references() . "\n"),
+    Err(ReadTransactionFailure::Aborted($reason)) => (false, $reason),
+    Err(ReadTransactionFailure::Busy) => (false, "Payment database busy.\n"),
+    Err(ReadTransactionFailure::Read($reason)) => (false, "Could not read payment report.\n"),
+    Err(ReadTransactionFailure::TooManyStatements) => (false, "Too many report queries.\n"),
+};
+if (!$ok) {
+    Stderr::write($message);
+    return ExitStatus::Failure;
+}
+echo $message;
+return ExitStatus::Success;

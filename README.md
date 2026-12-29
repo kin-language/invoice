@@ -318,6 +318,7 @@ Changing `DRAFT-001` to `DRAFT-003` also updates its lines through `ON UPDATE CA
 ```sh
 kin build bin/record-payment.kin
 kin build bin/outstanding.kin
+kin build bin/payment-report.kin
 python3 tests/payment.py
 ```
 
@@ -332,6 +333,17 @@ With the conflicts removed, both writes commit and the command prints `Receipts 
 [outstanding](bin/outstanding.kin) uses `Sqlite::liveAll` to list unpaid invoice numbers in order. The [payment fixture](#record-a-payment-and-receipt-together) runs it with `--allow-sqlite-live-read=payments=PATH` against the same local WAL database. While another connection holds an uncommitted payment, the list still shows `INV-001`. After `record-payment` commits, the list is empty.
 
 Each query sees committed data as of that query. Use the transaction reads above to verify pending changes. More than 100 outstanding invoices cause an error rather than a partial list. Kin permits only `SELECT` with this grant, but SQLite may need writable files for locking and shared memory. Use a [snapshot](#read-a-sqlite-snapshot) for read-only files.
+
+## Read payment status and receipts together
+
+[payment-report](bin/payment-report.kin) uses `Sqlite::readTransaction<PaymentReport, String>` to read the paid flag and up to 100 receipt references for `INV-001`. The first query fixes the snapshot for both tables. A payment committed between queries cannot pair an old status with a new receipt. The command formats the report after releasing the snapshot.
+
+The [payment fixture](#record-a-payment-and-receipt-together) supplies `--allow-sqlite-live-read=payments=PATH` to open the WAL database and `--allow-sqlite-read-scope=payments` to hold the snapshot. No writer grant is needed. While a payment is pending, the report shows `unpaid` and `Receipts: none`. After commit it prints:
+
+```text
+INV-001: paid
+Receipts: PAY-001
+```
 
 ## Save an invoice atomically
 
