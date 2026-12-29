@@ -1,3 +1,7 @@
+<nav aria-label="Invoice split">
+    <a href="{{ calculator }}" aria-current="page"><strong>Calculator</strong></a> ·
+    <a href="{{ defaults }}">Payer defaults</a>
+</nav>
 <form method="get" action="{{ action }}">
     <p><label>Total in cents<br><input type="text" name="cents" value="{{ cents }}"></label></p>
     <p><label>Number of payers<br><input type="text" name="payers" value="{{ payers }}"></label></p>

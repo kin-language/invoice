@@ -1,3 +1,7 @@
+<nav aria-label="Invoice split">
+    <a href="{{ calculator }}">Calculator</a> ·
+    <a href="{{ defaults }}" aria-current="page"><strong>Payer defaults</strong></a>
+</nav>
 <p>New splits use {{ payers }} by default.</p>
 <form method="post" action="{{ action }}">
     {{ csrf }}

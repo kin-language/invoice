@@ -9,6 +9,7 @@ use Kin\Html\HtmlDocument;
 use Kin\Html\HtmlFailure;
 use Kin\Http\HttpFailure;
 use Kin\Http\InputFailure;
+use Kin\Http\LocalUrl;
 use Kin\Http\Method;
 use Kin\Http\QueryFailure;
 use Kin\Http\Request;
@@ -99,10 +100,20 @@ function wholeNumber(String $text): ?Int
 }
 
 #[Pure]
+function splitLink(String $path): Result<LocalUrl, HtmlFailure>
+{
+    return match (LocalUrl::parse($path)) {
+        Ok($url) => Ok($url),
+        Err($failure) => Err(HtmlFailure::InvalidAction),
+    };
+}
+
+#[Pure]
 function splitView(Request $request, String $cents, String $payers, String $result): Result<HtmlDocument, HtmlFailure>
 {
     $action = FormAction::sameOrigin($request, $request->url->withoutQuery())?;
-    $content = Html::view('invoices.split', action: $action, cents: $cents, payers: $payers, result: $result)?;
+    $content = Html::view('invoices.split', calculator: $request->url, defaults: splitLink('/defaults')?,
+        action: $action, cents: $cents, payers: $payers, result: $result)?;
     return layout(title: 'Split an invoice', description: 'Divide an invoice among payers in whole cents.', content: $content);
 }
 
@@ -180,7 +191,8 @@ function respond(Request $request, RouteMatch<Action> $hit, Int $defaultPayers):
 function defaultForm(Request $request, Session<SplitDefaults> $session, Int $payers): Result<HtmlDocument, HtmlFailure>
 {
     $action = FormAction::sameOrigin($request, $request->url->withoutQuery())?;
-    $content = Html::view('invoices.defaults', action: $action, csrf: $session->csrf(), payers: "{$payers}")?;
+    $content = Html::view('invoices.defaults', calculator: splitLink('/split')?, defaults: $request->url,
+        action: $action, csrf: $session->csrf(), payers: "{$payers}")?;
     return layout(title: 'Default payer count', description: 'Set the default number of payers for new splits in this session.', content: $content);
 }
 
