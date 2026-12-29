@@ -45,7 +45,7 @@ with tempfile.TemporaryDirectory(dir='build') as directory, connect(create_payme
             check(path, 200, b'{"paid":false}')
             db.execute('BEGIN IMMEDIATE')
             db.execute("UPDATE invoices SET paid = 1 WHERE number = 'INV-001'")
-            db.execute("INSERT INTO receipts VALUES ('PAY-003', 17), ('PAY-001', 17)")
+            db.execute("INSERT INTO receipts (reference, invoice_id) VALUES ('PAY-003', 17), ('PAY-001', 17)")
             check(path, 200, b'{"paid":false}')
             check(report, 200, b'{"status":"unpaid","receipts":[]}')
             db.commit()

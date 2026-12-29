@@ -350,7 +350,9 @@ kin build bin/payment-report.kin
 python3 tests/payment.py
 ```
 
-Both the CLI and HTTP fixtures apply the [payments migration](database/migrations/payments/0001_create_payments.kin) to a fresh, empty WAL database. Run `kin migrate plan payments` to inspect it. Invoice numbers and receipt references are unique. `paid` accepts only integers 0 and 1. Each receipt must reference an existing invoice ID, and deleting an invoice with receipts fails so its payment history survives. The [fixture](tests/payment_fixture.py) enables foreign keys on every Python connection. Only the migration command gets `--allow-sqlite-migrate=payments=PATH`.
+Both the CLI and HTTP fixtures apply the [payments migrations](database/migrations/payments) to a fresh, empty WAL database. Run `kin migrate plan payments` to inspect them. Invoice numbers and receipt references are unique. `paid` accepts only integers 0 and 1. Each receipt must reference an existing invoice ID, and deleting an invoice with receipts fails so its payment history survives. The [fixture](tests/payment_fixture.py) enables foreign keys on every Python connection. Only the migration command gets `--allow-sqlite-migrate=payments=PATH`.
+
+The [second migration](database/migrations/payments/0002_add_receipt_source.kin) adds `receipts.source` without changing the first migration. Existing receipts and new receipts from `record-payment` read as `unspecified` because the command omits the column. The fixture supplies `import` for an imported receipt and checks that changing its reference preserves its source. An explicit `NULL` fails instead of selecting the default.
 
 The fixture grants `--allow-sqlite-write=payments=PATH` and `--allow-sqlite-transaction-read=payments`. The second grant names the writer and takes no path. Neither grant works alone, and a snapshot grant cannot replace the transaction read grant.
 

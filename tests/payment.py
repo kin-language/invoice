@@ -19,7 +19,8 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
             'UPDATE invoices SET paid = -1 WHERE id = 17',
             'UPDATE invoices SET paid = 2 WHERE id = 17',
             'UPDATE invoices SET paid = 0.5 WHERE id = 17',
-            "INSERT INTO receipts VALUES ('ORPHAN', 99)",
+            "INSERT INTO receipts (reference, invoice_id) VALUES ('ORPHAN', 99)",
+            "INSERT INTO receipts (reference, invoice_id, source) VALUES ('NO-SOURCE', 17, NULL)",
             'DELETE FROM invoices WHERE id = 42',
         ):
             try:
@@ -30,7 +31,7 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
 
         connection.execute('BEGIN IMMEDIATE')
         connection.execute("UPDATE invoices SET paid = 1 WHERE number = 'INV-001'")
-        connection.execute("INSERT INTO receipts VALUES ('PAY-PENDING', 17)")
+        connection.execute("INSERT INTO receipts (reference, invoice_id) VALUES ('PAY-PENDING', 17)")
         assert connection.in_transaction
         pending = subprocess.run(outstanding, capture_output=True, check=True, timeout=10)
         assert pending.stdout == b'INV-001\n' and not pending.stderr
@@ -52,9 +53,9 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
     with connect(db) as connection:
         assert connection.execute('SELECT * FROM invoices ORDER BY number').fetchall() == [
             (17, 'INV-001', 0), (42, 'INV-002', 1)]
-        assert connection.execute('SELECT * FROM receipts').fetchall() == [('PAY-001', 42)]
+        assert connection.execute('SELECT * FROM receipts').fetchall() == [('PAY-001', 42, 'import')]
         connection.execute("UPDATE receipts SET reference = 'PAY-002' WHERE invoice_id = 42")
-        connection.execute("INSERT INTO receipts VALUES ('PAY-OLD', 17)")
+        connection.execute("INSERT INTO receipts (reference, invoice_id) VALUES ('PAY-OLD', 17)")
 
     # The new receipt would be the second for this invoice, exceeding maxRows: 1.
     overflow = subprocess.run(command, capture_output=True)
@@ -63,7 +64,7 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
     with connect(db) as connection:
         assert connection.execute("SELECT paid FROM invoices WHERE number = 'INV-001'").fetchone() == (0,)
         assert connection.execute('SELECT * FROM receipts ORDER BY reference').fetchall() == [
-            ('PAY-002', 42), ('PAY-OLD', 17)]
+            ('PAY-002', 42, 'import'), ('PAY-OLD', 17, 'unspecified')]
         connection.executescript("DELETE FROM receipts WHERE reference = 'PAY-OLD';")
 
     for grants in ([writer], [reader], [writer, '--allow-sqlite-transaction-read=drafts'],
@@ -86,4 +87,4 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         assert connection.execute('SELECT * FROM invoices ORDER BY number').fetchall() == [
             (17, 'INV-001', 1), (42, 'INV-002', 1)]
         assert connection.execute('SELECT * FROM receipts ORDER BY reference').fetchall() == [
-            ('PAY-001', 17), ('PAY-002', 42)]
+            ('PAY-001', 17, 'unspecified'), ('PAY-002', 42, 'import')]
