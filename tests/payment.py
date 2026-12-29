@@ -88,3 +88,13 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
             (17, 'INV-001', 1), (42, 'INV-002', 1)]
         assert connection.execute('SELECT * FROM receipts ORDER BY reference').fetchall() == [
             ('PAY-001', 17, 'unspecified'), ('PAY-002', 42, 'import')]
+
+        numbers = [f'INV-{n:03}' for n in range(100, 200)]
+        connection.executemany('INSERT INTO invoices (number, paid) VALUES (?, 0)',
+                               [(number,) for number in reversed(numbers)])
+        full = subprocess.run(outstanding, capture_output=True, check=True, text=True)
+        assert full.stdout.splitlines() == numbers and not full.stderr
+        connection.execute("INSERT INTO invoices (number, paid) VALUES ('INV-200', 0)")
+        excess = subprocess.run(outstanding, capture_output=True)
+        assert excess.returncode == 1 and not excess.stdout
+        assert excess.stderr == b'Could not list outstanding invoices.\n'

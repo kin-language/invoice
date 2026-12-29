@@ -287,7 +287,7 @@ To build just this command, run `kin build bin/import-file.kin`. Replace `build/
 
 ## Read a SQLite snapshot
 
-[import-sqlite](bin/import-sqlite.kin) binds `INV-001` to a single `SELECT` and decodes up to 1,000 lines directly into `LineItem` records. Run this from the project root:
+[import-sqlite](bin/import-sqlite.kin) uses `Query::table('invoice_lines')->where('invoice_number', $number)` to read up to 1,000 lines for `INV-001`. Kin checks the filter and `InvoiceLine` fields against the billing migrations at compile time, without opening a database. The row names match SQLite exactly, so the importer maps `unit_cents` and `discount_cents` to the `LineItem` fields `unitCents` and `discountCents`. Run this from the project root:
 
 ```sh
 kin build bin/import-sqlite.kin
@@ -362,7 +362,9 @@ With the conflicts removed, both writes commit and the command prints `Receipts 
 
 ## List outstanding invoices without a writer grant
 
-[outstanding](bin/outstanding.kin) uses `Sqlite::liveAll` to list unpaid invoice numbers in order. The [payment fixture](#record-a-payment-and-receipt-together) runs it with `--allow-sqlite-live-read=payments=PATH` against the same local WAL database. While another connection holds an uncommitted payment, the list still shows `INV-001`. After `record-payment` commits, the list is empty.
+[outstanding](bin/outstanding.kin) passes `Query::table('invoices')->where('paid', 0)->orderBy('number')` to `Sqlite::liveAll`. The payments migration declares `paid` as an integer, so the filter uses `0`. The row record selects only `number`.
+
+The [payment fixture](#record-a-payment-and-receipt-together) runs it with `--allow-sqlite-live-read=payments=PATH` against the same local WAL database. While another connection holds an uncommitted payment, the list still shows `INV-001`. After `record-payment` commits, the list is empty.
 
 Each query sees committed data as of that query. Use the transaction reads above to verify pending changes. More than 100 outstanding invoices cause an error rather than a partial list. Kin permits only `SELECT` with this grant, but SQLite may need writable files for locking and shared memory. Use a [snapshot](#read-a-sqlite-snapshot) for read-only files.
 
