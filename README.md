@@ -4,6 +4,8 @@ Start with [bin/invoice.kin](bin/invoice.kin). It builds a two-item invoice, spl
 
 With `kin` and `blood` on your path, run `./test.sh` to build the commands, check the demo against [expected.txt](expected.txt) and test imports and exports. On Debian, install `g++`, `binutils` and `libre2-dev` for the native RE2 build and `openssl` for disposable test keys.
 
+The [SQLite example](#read-a-sqlite-snapshot) needs Python 3 with `sqlite3` for its fixture. Before the first offline build, run `blood pkg add bsqlite --dry-run` from the Kin compiler checkout to populate the Blood 0.0.26 cache. The dry run may report that adding the dependency requires authority approval. Kin supplies the grants for the frozen build.
+
 ## Calculate a total over loopback HTTPS
 
 The optional [listener](bin/serve.kin) validates its routes once before opening the socket. Each request reuses the router and uses the same invoice calculator as the CLI. Kin sets `Cache-Control: no-store` on every session listener response, including errors.
@@ -282,6 +284,19 @@ Success is silent (status 0). Missing, empty and oversized values produce the sa
 ```
 
 To build just this command, run `kin build bin/import-file.kin`. Replace `build/normalized.json` with your file path, relative to the launch directory or absolute. A missing or incorrect grant exits with status 2. Invalid invoice data exits with status 1.
+
+## Read a SQLite snapshot
+
+[import-sqlite](bin/import-sqlite.kin) binds `INV-001` to a single `SELECT` and decodes up to 1,000 lines directly into `LineItem` records. Run this from the project root:
+
+```sh
+kin build bin/import-sqlite.kin
+python3 tests/sqlite.py
+```
+
+The [fixture](tests/sqlite.py) creates a temporary database under `build/`, closes it before the reader starts and removes it afterward. Two pens at 245 cents each, a 25-cent line discount and a 120-cent eraser give `Imported total: 585 cents`. The notebook belongs to another invoice.
+
+For your own snapshot with the same schema, run `./build/import-sqlite --allow-sqlite-read=billing=PATH`. Use a standalone SQLite backup in a trusted directory, never a live database. Kin reads it once at launch. Missing or invalid grants exit with status 2. No matching lines, a decoding error or more than 1,000 matching lines exit with status 1 without printing a partial total.
 
 ## Save an invoice atomically
 

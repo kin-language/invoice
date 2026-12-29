@@ -1,0 +1,29 @@
+use App\Billing\Invoice;
+use App\Billing\LineItem;
+use Kin\Cli\ExitStatus;
+use Kin\Database\Sqlite;
+use Kin\IO\Stderr;
+use function App\Billing\row;
+
+#[Effects(Effect::SqliteRead, Effect::Stdout, Effect::Stderr)]
+$number = 'INV-001';
+?List<LineItem> $items = match (Sqlite::all<LineItem>(
+    'billing',
+    'SELECT name, unit_cents AS unitCents, quantity, discount_cents AS discountCents FROM invoice_lines WHERE invoice_number = ?',
+    [$number],
+    maxRows: 1000,
+)) {
+    Ok($rows) => $rows,
+    Err($error) => null,
+};
+if ($items == null) {
+    Stderr::write("Could not read invoice lines.\n");
+    return ExitStatus::Failure;
+}
+if ($items->isEmpty()) {
+    Stderr::write("No lines for {$number}.\n");
+    return ExitStatus::Failure;
+}
+$invoice = new Invoice(items: $items);
+echo row('Imported total', $invoice->total());
+return ExitStatus::Success;
