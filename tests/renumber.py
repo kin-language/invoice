@@ -61,6 +61,15 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
     expected = (b'DRAFT-006: 50 cents\nDRAFT-005: 50 cents\nDRAFT-002: 50 cents\n'
                 b'DRAFT-004: 25 cents\nDRAFT-003: 25 cents\n')
     assert subprocess.check_output(report, timeout=10) == expected
+    backward = [*report, '--', '--backward']
+    assert subprocess.check_output(backward, timeout=10) == (
+        b'DRAFT-004: 25 cents\nDRAFT-003: 25 cents\n\n'
+        b'DRAFT-005: 50 cents\nDRAFT-002: 50 cents\n\n'
+        b'DRAFT-006: 50 cents\n')
     with closing(sqlite3.connect(snapshot)) as copy:
         copy.executescript("INSERT INTO drafts VALUES (-20, 'DRAFT-007', 0, 0);")
     assert subprocess.check_output(report, timeout=10) == expected + b'DRAFT-007: 0 cents\n'
+    assert subprocess.check_output(backward, timeout=10) == (
+        b'DRAFT-003: 25 cents\nDRAFT-007: 0 cents\n\n'
+        b'DRAFT-002: 50 cents\nDRAFT-004: 25 cents\n\n'
+        b'DRAFT-006: 50 cents\nDRAFT-005: 50 cents\n')

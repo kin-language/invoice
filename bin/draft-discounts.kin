@@ -1,3 +1,4 @@
+use Kin\Cli\Args;
 use Kin\Cli\ExitStatus;
 use Kin\Database\Cursor;
 use Kin\Database\Query;
@@ -11,26 +12,43 @@ use Kin\IO\Stderr;
     public Int $discount_cents;
 }
 
-#[Effects(Effect::SqliteRead, Effect::Stdout, Effect::Stderr)]
-?Cursor<Int> $after = null;
+#[Effects(Effect::Args, Effect::SqliteRead, Effect::Stdout, Effect::Stderr)]
+$args = Args::all();
+$backward = $args == ['--backward'];
+if (!$args->isEmpty() && !$backward) {
+    Stderr::write("Usage: draft-discounts --allow-sqlite-read=drafts=PATH [-- --backward]\n");
+    return ExitStatus::Usage;
+}
+?Cursor<Int> $cursor = null;
 while (true) {
-    ($items, $next, $failed) = match (Sqlite::page<DraftDiscount>(
-        'drafts',
-        Query::table('drafts')->orderByDesc('discount_cents')->orderBy('id'),
-        size: 2, after: $after,
-    )) {
-        Ok($page) => ($page->items, $page->next, false),
-        Err($reason) => ([], null, true),
+    ($items, $resume, $failed) = match ($backward) {
+        true => match (Sqlite::page<DraftDiscount>(
+            'drafts',
+            Query::table('drafts')->orderByDesc('discount_cents')->orderBy('id'),
+            size: 2, before: $cursor,
+        )) {
+            Ok($page) => ($page->items, $page->previous, false),
+            Err($reason) => ([], null, true),
+        },
+        false => match (Sqlite::page<DraftDiscount>(
+            'drafts',
+            Query::table('drafts')->orderByDesc('discount_cents')->orderBy('id'),
+            size: 2, after: $cursor,
+        )) {
+            Ok($page) => ($page->items, $page->next, false),
+            Err($reason) => ([], null, true),
+        },
     };
     if ($failed) {
         Stderr::write("Could not read draft discounts.\n");
         return ExitStatus::Failure;
     }
     if ($items->isEmpty()) { echo "No drafts.\n"; }
+    if ($backward && $cursor != null) { echo "\n"; }
     foreach ($items as $draft) {
         echo "{$draft->number}: {$draft->discount_cents} cents\n";
     }
-    $after = $next;
-    if ($after == null) { break; }
+    $cursor = $resume;
+    if ($cursor == null) { break; }
 }
 return ExitStatus::Success;

@@ -346,6 +346,8 @@ The [third drafts migration](database/migrations/drafts/0003_index_draft_discoun
 
 The fixture puts three 50-cent drafts across two pages. The first page ends at ID zero. Passing `$page->next` back to `Sqlite::page` as `after:` picks up the third 50-cent draft, then moves to the 25-cent drafts even though their IDs start below zero. The report stops when the cursor is null.
 
+Run `./build/draft-discounts --allow-sqlite-read=drafts=PATH -- --backward` to start at the end. The first call uses `before: null`. Each following call passes `$page->previous` as `before:` until it is null. A blank line separates pages. Within each page, discounts still descend and tied IDs ascend. With five drafts, you see rows 4–5, then 2–3, then 1.
+
 ## Edit a draft discount over loopback HTTPS
 
 The optional [draft server](bin/draft-server.kin) accepts one named POST route, `drafts.discount`. Run the [disposable test](tests/draft-server.py) on Linux with port 8444 free and the `http` and `bsqlite` packages cached. It creates a temporary TLS identity and a private WAL database under `/dev/shm`, verifies the certificate, then stops the server and removes both.
