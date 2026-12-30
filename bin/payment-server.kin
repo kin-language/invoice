@@ -3,12 +3,16 @@ use App\Billing\PaymentReport;
 use App\Billing\PaymentState;
 use App\Billing\Receipt;
 use Kin\Cli\ExitStatus;
+use Kin\Database\CursorToken;
+use Kin\Database\CursorTokenFailure;
 use Kin\Database\Query;
 use Kin\Database\ReadTransactionFailure;
 use Kin\Database\RequestReadFailure;
 use Kin\Database\SqliteReader;
 use Kin\Http\HttpFailure;
 use Kin\Http\Method;
+use Kin\Http\Query as HttpQuery;
+use Kin\Http\QueryField;
 use Kin\Http\Request;
 use Kin\Http\Response;
 use Kin\Http\Route;
@@ -16,12 +20,100 @@ use Kin\Http\RouteMatch;
 use Kin\Http\Router;
 use Kin\Http\Server;
 
-enum Action { case Health; case Payment; case Report; }
+enum Action { case Health; case Payment; case Report; case Samples; }
+
+#[Row] #[Record] final class InvoiceSample
+{
+    public Int $id;
+    public String $title;
+}
+
+#[Json] #[Record] final class SamplePage
+{
+    public List<String> $titles;
+    public List<String> $links;
+}
+
+#[Pure]
+function cursorField(HttpQuery $query, String $name): Result<?Int, CursorTokenFailure>
+{
+    return match ($query->single($name)) {
+        Err($error) => Err(CursorTokenFailure::Invalid),
+        Ok($item) => match ($item) {
+            None => Ok(null),
+            Some($field) => Ok(CursorToken::decodeId($field->value ?? '')?),
+        },
+    };
+}
+
+#[Pure]
+function sampleLink(String $name, Int $id): Result<String, CursorTokenFailure>
+{
+    $token = CursorToken::encode($id)?;
+    return match (HttpQuery::fromFields([new QueryField($name, $token)])) {
+        Ok($query) => Ok('/samples?' . $query->encode()),
+        Err($error) => Err(CursorTokenFailure::Invalid),
+    };
+}
+
+#[Pure]
+function samplePage(List<InvoiceSample> $items, ?Int $more, ?Int $before, ?Int $after): Result<SamplePage, CursorTokenFailure>
+{
+    ?Int $previous = null;
+    ?Int $next = null;
+    if ($before != null) {
+        $previous = $more;
+        $next = match ($items->last()) { Some($row) => $row->id, None => null };
+    } else {
+        $next = $more;
+        if ($after != null) {
+            $previous = match ($items->first()) { Some($row) => $row->id, None => null };
+        }
+    }
+    MutableList<String> $links = [];
+    if ($previous != null) { $links[] = sampleLink('before', $previous)?; }
+    if ($next != null) { $links[] = sampleLink('after', $next)?; }
+    return Ok(new SamplePage($items->map(fn ($item) => $item->title), $links->freeze()));
+}
 
 #[Effects(Effect::SqliteLiveRead, Effect::HttpSqliteReadScope)]
 function respond(Request $request, RouteMatch<Action> $hit, SqliteReader $db): Result<Response, HttpFailure>
 {
     if ($hit->action == Action::Health) { return Response::empty(); }
+    if ($hit->action == Action::Samples) {
+        ?HttpQuery $query = match ($request->query()) { Ok($q) => $q, Err($error) => null };
+        if ($query == null) { return Response::empty(400); }
+        ($before, $badBefore) = match (cursorField($query, 'before')) {
+            Ok($id) => ($id, false), Err($error) => (null, true),
+        };
+        ($after, $badAfter) = match (cursorField($query, 'after')) {
+            Ok($id) => ($id, false), Err($error) => (null, true),
+        };
+        if ($badBefore || $badAfter || ($before != null && $after != null)) { return Response::empty(400); }
+        // The cursor only sets the position. Always check publication independently.
+        ($items, $more, $status) = match ($before != null) {
+            true => match ($db->livePage<InvoiceSample>(
+                Query::table('invoice_samples')->where('published', 1)->orderBy('id'),
+                size: 2, before: $before,
+            )) {
+                Ok($page) => ($page->items, $page->previous, 200),
+                Err(RequestReadFailure::Busy) => ([], null, 503),
+                Err($error) => ([], null, 500),
+            },
+            false => match ($db->livePage<InvoiceSample>(
+                Query::table('invoice_samples')->where('published', 1)->orderBy('id'),
+                size: 2, after: $after,
+            )) {
+                Ok($page) => ($page->items, $page->next, 200),
+                Err(RequestReadFailure::Busy) => ([], null, 503),
+                Err($error) => ([], null, 500),
+            },
+        };
+        if ($status != 200) { return Response::empty($status); }
+        return match (samplePage($items, $more, $before, $after)) {
+            Ok($body) => Response::json($body), Err($error) => Response::empty(500),
+        };
+    }
     $number = 'INV-001';
     if ($hit->action == Action::Report) {
         $report = $db->readTransaction<PaymentReport, String>(fn ($tx) {
@@ -64,6 +156,7 @@ function handle(Request $request, Router<Action> $router, SqliteReader $db): Res
 #[Effects(Effect::HttpListen, Effect::SqliteLiveRead, Effect::HttpSqliteRead, Effect::HttpSqliteReadScope)]
 return match (Router::create([
     new Route(Method::Get, '/health', Action::Health),
+    new Route(Method::Get, '/samples', Action::Samples),
     new Route(Method::Get, '/invoices/INV-001/status', Action::Payment),
     new Route(Method::Get, '/invoices/INV-001/report', Action::Report),
 ])) {

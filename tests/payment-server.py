@@ -40,6 +40,29 @@ with tempfile.TemporaryDirectory(dir='build') as directory, connect(create_payme
 
             path = '/invoices/INV-001/status'
             report = '/invoices/INV-001/report'
+            empty = b'{"titles":[],"links":[]}'
+            check('/samples', 200, empty)
+            db.execute("INSERT INTO invoice_samples (id, title) VALUES (1, 'Unpublished')")
+            db.executemany('INSERT INTO invoice_samples VALUES (?, ?, 1)',
+                           [(-1, 'Books'), (0, 'Pens'), (2, 'Paper'), (3, 'Clips'), (4, 'Ink')])
+            first = b'{"titles":["Books","Pens"],"links":["/samples?after=MTppOjA"]}'
+            middle = (b'{"titles":["Paper","Clips"],"links":'
+                      b'["/samples?before=MTppOjI","/samples?after=MTppOjM"]}')
+            check('/samples', 200, first)
+            check('/samples?after=MTppOjA', 200, middle)
+            check('/samples?after=MTppOjM', 200, b'{"titles":["Ink"],"links":["/samples?before=MTppOjQ"]}')
+            check('/samples?before=MTppOjQ', 200, middle)
+            check('/samples?before=MTppOjI', 200, first)
+            check('/samples?after=MTppOjQ', 200, empty)
+            # A caller can supply the hidden ID or reuse a link after publication changes.
+            check('/samples?after=MTppOjE&published=0', 200, middle)
+            db.execute('UPDATE invoice_samples SET published = 0 WHERE id = 2')
+            check('/samples?after=MTppOjA', 200,
+                  b'{"titles":["Clips","Ink"],"links":["/samples?before=MTppOjM"]}')
+            for query in ('before', 'after=', 'after=!', 'before=MTpuOjI6NQ', 'after=MTppOjA=',
+                          'before=MTppOjI&after=MTppOjA', 'after=MTppOjA&after=MTppOjA',
+                          'before=MTppOjI&before=MTppOjQ', 'after=' + 'A' * 1401):
+                check('/samples?' + query, 400)
             check('/invoices/INV-002/status', 404)
             check('/invoices/INV-002/report', 404)
             check(path, 200, b'{"paid":false}')

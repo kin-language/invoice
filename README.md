@@ -433,6 +433,18 @@ Kin checks each `Query::table` read against the payments migrations when compili
 
 Both HTTP database grants must match the database name, scheme, address and port exactly. The CLI read scope below cannot replace the HTTP scope grant.
 
+### Follow public sample links
+
+`GET /samples` on the same loopback server lists two published invoice sample titles at a time in ascending sample ID order. The [third payments migration](database/migrations/payments/0003_create_invoice_samples.kin) creates a separate, initially empty table. Samples default to unpublished. The HTTP fixture seeds synthetic examples and checks this first response:
+
+```json
+{"titles":["Books","Pens"],"links":["/samples?after=MTppOjA"]}
+```
+
+Follow an `after` link for the next page or a `before` link for the previous one. An empty page has no links. Repeated, mixed, bare, empty, malformed, oversized or wrong-type cursor fields return HTTP 400.
+
+**Cursor tokens are unsigned and readable.** `MTppOjA` represents public sample ID zero. Anyone can change the position. Both queries require `published = 1` on every request, even for a previously issued link. Neither query reads invoices or receipts. Keep sample IDs and published titles suitable for public display.
+
 ## Read payment status and receipts together
 
 [payment-report](bin/payment-report.kin) reads `INV-001` and up to 100 ordered receipt references in one `leftJoin` statement. The final `select` maps `invoices.paid` and `receipts.reference` to `PaymentLine`. An invoice without receipts yields one row with a null reference, so the report prints `Receipts: none`. A missing invoice yields no rows and the command reports `Invoice not found.`
