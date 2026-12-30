@@ -4,7 +4,20 @@ Start with [bin/invoice.kin](bin/invoice.kin). It builds a two-item invoice, spl
 
 With `kin` and `blood` on your path, run `./test.sh` to build the commands, check the demo against [expected.txt](expected.txt) and test imports and exports. On Debian, install `g++`, `binutils` and `libre2-dev` for the native RE2 build and `openssl` for disposable test keys.
 
-The SQLite fixtures need Python 3 with `sqlite3`. Migrations and writes also need Linux with `/proc/self/fd`. Before the first offline build, run `blood pkg add bsqlite --caps Clock,Fs,Random,Stdio --dry-run` from the Kin compiler checkout to populate the Blood 0.0.28 cache.
+The SQLite fixtures need Python 3 with `sqlite3`. Migrations and writes also need Linux with `/proc/self/fd`.
+
+## Cache Blood packages
+
+Before the first offline build, run these commands individually from the **Kin compiler checkout** with Blood 0.0.28:
+
+| Command | Needed for | Expected exit |
+| --- | --- | --- |
+| `blood pkg fetch` | Pinned crypto packages and native archive | 0 |
+| `blood pkg add bsqlite --caps Clock,Fs,Random,Stdio --dry-run` | SQLite fixtures | 0 |
+| `blood pkg add http --dry-run` | HTTP and HTTPS listeners | 3 |
+| `blood pkg add tls.awslc --dry-run` | HTTPS listeners | 3 |
+
+The last two dry runs cache the sources before reporting `authority approval required` (exit 3). Leave Kin's manifest unchanged. Kin grants the generated program the dependencies it needs. Return to the Invoice checkout to run `./test.sh` or build a listener.
 
 ## Calculate a total over loopback HTTPS
 
@@ -20,7 +33,7 @@ On Ctrl-C or SIGTERM, Kin stops accepting connections, closes unfinished uploads
 
 Use synthetic data only. Blood 0.0.28 describes its TLS implementation as pre-alpha and unaudited. Other local processes can reach this development server without authenticating. The default demo and test suite never open a listening socket.
 
-With Blood 0.0.28, run `blood pkg add http --dry-run` from the Kin compiler checkout once to populate the package cache. The dry run may report that adding the dependency requires authority approval. Kin supplies the grants for its frozen server build. Then run these commands from Invoice:
+First [cache the HTTPS dependencies](#cache-blood-packages), then run the following commands from Invoice.
 
 This Linux example creates a one-day identity in memory outside the checkout. OpenSSL generates the certificate and private key. Blood serves TLS 1.3. The listener checks the IP address, dates, key and file permissions before binding. Use regular files with no symlinks in their paths.
 
@@ -350,7 +363,7 @@ Run `./build/draft-discounts --allow-sqlite-read=drafts=PATH -- --backward` to s
 
 ## Edit a draft discount over loopback HTTPS
 
-The optional [draft server](bin/draft-server.kin) accepts one named POST route, `drafts.discount`. Run the [disposable test](tests/draft-server.py) on Linux with port 8444 free and the `http` and `bsqlite` packages cached. It creates a temporary TLS identity and a private WAL database under `/dev/shm`, verifies the certificate, then stops the server and removes both.
+The optional [draft server](bin/draft-server.kin) accepts one named POST route, `drafts.discount`. Run the [disposable test](tests/draft-server.py) on Linux with port 8444 free and [all four cache steps complete](#cache-blood-packages). It creates a temporary TLS identity and a private WAL database under `/dev/shm`, verifies the certificate, then stops the server and removes both.
 
 ```sh
 kin build bin/draft-server.kin
@@ -447,7 +460,7 @@ Follow an `after` link for the next page or a `before` link for the previous one
 
 ### Verify signed sample links over HTTPS
 
-The separate [signed sample server](bin/signed-samples.kin) serves `GET /samples` on loopback port 8445. It returns the same titles and relative links as the HTTP example, but accepts only signed cursors. Run the [disposable HTTPS test](tests/signed-samples.py) on Linux with OpenSSL, the `http` and `bsqlite` packages cached and port 8445 free:
+The separate [signed sample server](bin/signed-samples.kin) serves `GET /samples` on loopback port 8445. It returns the same titles and relative links as the HTTP example, but accepts only signed cursors. Run the [disposable HTTPS test](tests/signed-samples.py) on Linux with OpenSSL, [all four cache steps complete](#cache-blood-packages) and port 8445 free:
 
 ```sh
 kin build bin/signed-samples.kin
