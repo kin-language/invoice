@@ -1,0 +1,111 @@
+use App\Billing\InvoiceSample;
+use App\Billing\SamplePage;
+use Kin\Cli\ExitStatus;
+use Kin\Database\CursorRoute;
+use Kin\Database\Direction;
+use Kin\Database\Query;
+use Kin\Database\RequestReadFailure;
+use Kin\Database\SignedCursor;
+use Kin\Database\SignedCursorFailure;
+use Kin\Database\SqliteReader;
+use Kin\Http\HttpFailure;
+use Kin\Http\Method;
+use Kin\Http\QueryFailure;
+use Kin\Http\Request;
+use Kin\Http\Response;
+use Kin\Http\Route;
+use Kin\Http\RouteMatch;
+use Kin\Http\Router;
+use Kin\Http\Server;
+
+#[Pure]
+function fields(Request $request): Result<(?String, ?String), QueryFailure>
+{
+    $query = $request->query()?;
+    $after = $query->single('after')?;
+    $before = $query->single('before')?;
+    return Ok((
+        match ($after) { None => null, Some($field) => $field->value ?? '' },
+        match ($before) { None => null, Some($field) => $field->value ?? '' },
+    ));
+}
+
+#[Effects(Effect::HttpCursorSign, Effect::HttpCursorVerify, Effect::SqliteLiveRead)]
+function samples(Request $request, RouteMatch<Int> $hit, SignedCursor $cursors, SqliteReader $db): Result<Response, HttpFailure>
+{
+    ($after, $before) = match (fields($request)) { Ok($pair) => $pair, Err($error) => ('', '') };
+    if ($after != null && $before != null) { return Response::empty(400); }
+    $published = $hit->action;
+    $scope = ["published={$published}"];
+    ?Int $anchor = null;
+    if ($after != null || $before != null) {
+        $direction = match ($before == null) { true => Direction::After, false => Direction::Before };
+        ($anchorId, $status) = match ($cursors->verifyId($after ?? ($before ?? ''),
+            direction: $direction, purpose: 'samples.id.asc.v1', scope: $scope)) {
+            Ok($id) => ($id, 200),
+            Err(SignedCursorFailure::InvalidScope) => (0, 500),
+            Err($error) => (0, 400),
+        };
+        if ($status != 200) { return Response::empty($status); }
+        $anchor = $anchorId;
+    }
+
+    // The route sets the publication filter. A valid cursor only supplies a position.
+    ($items, $more, $readStatus) = match ($before != null) {
+        true => match ($db->livePage<InvoiceSample>(
+            Query::table('invoice_samples')->where('published', $published)->orderBy('id'),
+            size: 2, before: $anchor,
+        )) {
+            Ok($page) => ($page->items, $page->previous, 200),
+            Err(RequestReadFailure::Busy) => ([], null, 503),
+            Err($error) => ([], null, 500),
+        },
+        false => match ($db->livePage<InvoiceSample>(
+            Query::table('invoice_samples')->where('published', $published)->orderBy('id'),
+            size: 2, after: $anchor,
+        )) {
+            Ok($page) => ($page->items, $page->next, 200),
+            Err(RequestReadFailure::Busy) => ([], null, 503),
+            Err($error) => ([], null, 500),
+        },
+    };
+    if ($readStatus != 200) { return Response::empty($readStatus); }
+    ($previous, $next) = SamplePage::positions($items, $more, backward: $before != null, first: $anchor == null);
+    MutableList<String> $links = [];
+    if ($previous != null) {
+        $prev = match ($cursors->sign($previous, direction: Direction::Before, purpose: 'samples.id.asc.v1', scope: $scope)) {
+            Ok($token) => $token, Err($error) => '',
+        };
+        if ($prev->isEmpty()) { return Response::empty(500); }
+        $links[] = '/samples?before=' . $prev;
+    }
+    if ($next != null) {
+        $following = match ($cursors->sign($next, direction: Direction::After, purpose: 'samples.id.asc.v1', scope: $scope)) {
+            Ok($token) => $token, Err($error) => '',
+        };
+        if ($following->isEmpty()) { return Response::empty(500); }
+        $links[] = '/samples?after=' . $following;
+    }
+    return Response::json(new SamplePage($items->map(fn ($item) => $item->title), $links->freeze()));
+}
+
+#[Effects(Effect::HttpCursorSign, Effect::HttpCursorVerify, Effect::SqliteLiveRead)]
+function handle(Request $request, Router<Int> $router, CursorRoute $route, SqliteReader $db): Result<Response, HttpFailure>
+{
+    $response = $router->dispatchCursor($request, $route, $db, samples(...), middleware: [])?;
+    return $response->withHeader('Cache-Control', 'no-store');
+}
+
+#[Effects(Effect::HttpsListen, Effect::HttpCursorSign, Effect::HttpCursorVerify, Effect::SqliteLiveRead, Effect::HttpSqliteRead)]
+return match (Router::create([
+    new Route(Method::Get, '/samples', 1, name: 'samples.index'),
+])) {
+    Err($failure) => ExitStatus::Failure,
+    Ok($router) => match (Server::serveHttps(handle(...), router: $router, database: 'payments',
+        cursorKey: 'SAMPLE_CURSOR_KEY', cursorRoute: 'samples.index', listen: '127.0.0.1:8445', identity: 'samples',
+        maxConnections: 4, maxHandlers: 2, maxBodyBytes: 1024, handshakeTimeoutMs: 3000,
+        readTimeoutMs: 5000, writeTimeoutMs: 5000, drainTimeoutMs: 2000)) {
+        Ok($served) => ExitStatus::Success,
+        Err($failure) => ExitStatus::Failure,
+    },
+};

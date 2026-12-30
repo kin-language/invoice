@@ -445,6 +445,19 @@ Follow an `after` link for the next page or a `before` link for the previous one
 
 **Cursor tokens are unsigned and readable.** `MTppOjA` represents public sample ID zero. Anyone can change the position. Both queries require `published = 1` on every request, even for a previously issued link. Neither query reads invoices or receipts. Keep sample IDs and published titles suitable for public display.
 
+### Verify signed sample links over HTTPS
+
+The separate [signed sample server](bin/signed-samples.kin) serves `GET /samples` on loopback port 8445. It returns the same titles and relative links as the HTTP example, but accepts only signed cursors. Run the [disposable HTTPS test](tests/signed-samples.py) on Linux with OpenSSL, the `http` and `bsqlite` packages cached and port 8445 free:
+
+```sh
+kin build bin/signed-samples.kin
+python3 tests/signed-samples.py
+```
+
+The test generates a temporary TLS identity and WAL database in `/dev/shm`. It passes a separate random signing key through the listener's `SAMPLE_CURSOR_KEY` environment variable. `kin permissions bin/signed-samples.kin` shows the separate signing and verification grants for `GET samples.index`.
+
+Each signature binds the route, direction, `samples.id.asc.v1` purpose and `published=1` scope. Changing an `after` link to `before`, editing the position or supplying an unsigned token returns HTTP 400 before the database read. **The signature leaves the ID readable and grants no access.** Both directions still filter for published samples. Links have no expiry: restarting with the same key preserves them, while rotating the key invalidates them.
+
 ## Read payment status and receipts together
 
 [payment-report](bin/payment-report.kin) reads `INV-001` and up to 100 ordered receipt references in one `leftJoin` statement. The final `select` maps `invoices.paid` and `receipts.reference` to `PaymentLine`. An invoice without receipts yields one row with a null reference, so the report prints `Receipts: none`. A missing invoice yields no rows and the command reports `Invoice not found.`

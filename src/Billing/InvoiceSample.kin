@@ -1,0 +1,7 @@
+namespace App\Billing;
+
+#[Row] #[Record] final class InvoiceSample
+{
+    public Int $id;
+    public String $title;
+}

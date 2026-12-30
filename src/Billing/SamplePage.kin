@@ -1,0 +1,20 @@
+namespace App\Billing;
+
+#[Json] #[Record] final class SamplePage
+{
+    public List<String> $titles;
+    public List<String> $links;
+
+    public static function positions(List<InvoiceSample> $items, ?Int $more, Bool $backward, Bool $first): (?Int, ?Int)
+    {
+        if ($backward) {
+            ?Int $next = match ($items->last()) { Some($row) => $row->id, None => null };
+            return ($more, $next);
+        }
+        ?Int $previous = null;
+        if (!$first) {
+            $previous = match ($items->first()) { Some($row) => $row->id, None => null };
+        }
+        return ($previous, $more);
+    }
+}
