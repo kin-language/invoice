@@ -5,7 +5,6 @@ use Kin\Http\LinkFailure;
 use Kin\Http\Method;
 use Kin\Http\Query;
 use Kin\Http\Request;
-use Kin\Http\Response;
 use Kin\Http\Route;
 use Kin\Http\Router;
 use Kin\Http\Url;
@@ -40,15 +39,10 @@ function paymentLink(String $invoice, ?Query $details = null): Result<Url, LinkF
 }
 
 #[Pure]
-function previewPaymentLink(Url $url, Query $details, #[Inject] CachePolicy $policy): Result<String, HttpFailure>
+function previewPaymentLink(Url $url, Query $details, #[Inject] PaymentPreview $preview): Result<String, HttpFailure>
 {
     $request = Request::create(Method::Head, $url)?;
-    $matches = match ($request->query()) {
-        Ok($query) => $query->fields() == $details->fields(),
-        Err($failure) => false,
-    };
-    $empty = Response::empty(match ($matches) { true => 200, false => 400 })?;
-    $response = $policy->apply($empty)?;
+    $response = $preview->respond($request, $details)?;
     $cache = $response->singleHeader('cache-control')? ?? 'unspecified';
     $method = $request->method->value;
     $code = $response->status->code;

@@ -1,0 +1,21 @@
+namespace App\Billing;
+
+use Kin\Http\HttpFailure;
+use Kin\Http\Query;
+use Kin\Http\Request;
+use Kin\Http\Response;
+
+final class PaymentPreview
+{
+    public function __construct(private readonly CachePolicy $policy) {}
+
+    public function respond(Request $request, Query $details): Result<Response, HttpFailure>
+    {
+        $matches = match ($request->query()) {
+            Ok($query) => $query->fields() == $details->fields(),
+            Err($failure) => false,
+        };
+        $empty = Response::empty(match ($matches) { true => 200, false => 400 })?;
+        return $this->policy->apply($empty);
+    }
+}
