@@ -4,24 +4,33 @@ use Kin\Database\Sqlite;
 use Kin\Database\SqliteLiveFailure;
 use Kin\IO\Stderr;
 
-#[Row] #[Record] final class OutstandingInvoice { public String $number; }
+#[Row] #[Record] final class OutstandingInvoice
+{
+    public Int $id;
+    public String $number;
+}
 
 #[Effects(Effect::SqliteLiveRead, Effect::Stdout, Effect::Stderr)]
-($invoices, $error) = match (Sqlite::liveAll<OutstandingInvoice>(
-    'payments',
-    Query::table('invoices')->where('paid', 0)->orderBy('number'),
-    maxRows: 100,
-)) {
-    Ok($rows) => ($rows, ''),
-    Err(SqliteLiveFailure::Busy) => ([], "Payment database busy.\n"),
-    Err(SqliteLiveFailure::Read($reason)) => ([], "Could not list outstanding invoices.\n"),
-};
-if (!$error->isEmpty()) {
-    Stderr::write($error);
-    return ExitStatus::Failure;
-}
-if ($invoices->isEmpty()) { echo "No outstanding invoices.\n"; }
-foreach ($invoices as $invoice) {
-    echo $invoice->number . "\n";
+?Int $after = null;
+while (true) {
+    ($items, $next, $error) = match (Sqlite::livePage<OutstandingInvoice>(
+        'payments',
+        Query::table('invoices')->where('paid', 0)->orderBy('id'),
+        size: 25, after: $after,
+    )) {
+        Ok($page) => ($page->items, $page->next, ''),
+        Err(SqliteLiveFailure::Busy) => ([], null, "Payment database busy.\n"),
+        Err(SqliteLiveFailure::Read($reason)) => ([], null, "Could not list outstanding invoices.\n"),
+    };
+    if (!$error->isEmpty()) {
+        Stderr::write($error);
+        return ExitStatus::Failure;
+    }
+    if ($after == null && $items->isEmpty()) { echo "No outstanding invoices.\n"; }
+    foreach ($items as $invoice) {
+        echo $invoice->number . "\n";
+    }
+    $after = $next;
+    if ($after == null) { break; }
 }
 return ExitStatus::Success;

@@ -392,11 +392,11 @@ With the conflicts removed, both writes commit and the command prints `Receipts 
 
 ## List outstanding invoices without a writer grant
 
-[outstanding](bin/outstanding.kin) passes `Query::table('invoices')->where('paid', 0)->orderBy('number')` to `Sqlite::liveAll`. The payments migration declares `paid` as an integer, so the filter uses `0`. The row record selects only `number`.
+[outstanding](bin/outstanding.kin) prints unpaid invoice numbers in ascending database ID order. `Sqlite::livePage` reads 25 at a time using `Query::table('invoices')->where('paid', 0)->orderBy('id')`. The row includes both `number` and the `id` declared by `Schema::id` in the payments migration. The first read starts with a null cursor. Each subsequent read passes `$page->next` as `after:` until it is null, even if the final page is full. Zero is a valid cursor.
 
 The [payment fixture](#record-a-payment-and-receipt-together) runs it with `--allow-sqlite-live-read=payments=PATH` against the same local WAL database. While another connection holds an uncommitted payment, the list still shows `INV-001`. After `record-payment` commits, the list is empty.
 
-Each query sees committed data as of that query. Use the transaction reads above to verify pending changes. More than 100 outstanding invoices cause an error rather than a partial list. Kin permits only `SELECT` with this grant, but SQLite may need writable files for locking and shared memory. Use a [snapshot](#read-a-sqlite-snapshot) for read-only files.
+Each page sees the commits available when it starts. A newly outstanding invoice at or below the last ID can be missed. The command prints each page as it goes, so check the exit status before treating the list as complete. Kin permits only `SELECT` with this grant, but SQLite may need writable files for locking and shared memory. Use a [snapshot](#read-a-sqlite-snapshot) for read-only files.
 
 ## Serve payment status over loopback HTTP
 

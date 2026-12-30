@@ -93,15 +93,15 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         ordered = subprocess.run(report, capture_output=True, check=True)
         assert ordered.stdout == b'INV-001: paid\nReceipts: PAY-000, PAY-001, PAY-003\n' and not ordered.stderr
 
-        numbers = [f'INV-{n:03}' for n in range(100, 200)]
-        connection.executemany('INSERT INTO invoices (number, paid) VALUES (?, 0)',
-                               [(number,) for number in reversed(numbers)])
-        full = subprocess.run(outstanding, capture_output=True, check=True, text=True)
+        # The first 25-row page ends at ID zero. Paid IDs 17 and 42 fall on the next page.
+        numbers = [f'INV-{n:03}' for n in range(199, 99, -1)]
+        connection.executemany('INSERT INTO invoices (id, number, paid) VALUES (?, ?, 0)',
+                               zip(range(-120, 380, 5), numbers))
+        full = subprocess.run(outstanding, capture_output=True, check=True, text=True, timeout=10)
         assert full.stdout.splitlines() == numbers and not full.stderr
         connection.execute("INSERT INTO invoices (number, paid) VALUES ('INV-200', 0)")
-        excess = subprocess.run(outstanding, capture_output=True)
-        assert excess.returncode == 1 and not excess.stdout
-        assert excess.stderr == b'Could not list outstanding invoices.\n'
+        partial = subprocess.run(outstanding, capture_output=True, check=True, text=True, timeout=10)
+        assert partial.stdout.splitlines() == [*numbers, 'INV-200'] and not partial.stderr
 
         connection.execute("UPDATE invoices SET number = 'INV-999' WHERE id = 17")
         missing = subprocess.run(report, capture_output=True)
