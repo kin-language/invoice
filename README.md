@@ -349,7 +349,7 @@ The fixture supplies these four database grants alongside the HTTPS listener and
 
 [record-payment](bin/record-payment.kin) marks `INV-001` paid and inserts receipt `PAY-001` in one `Sqlite::transaction`. Both `$tx->execute` calls use `Query::table` so Kin checks the update and insert against the payments migrations. The transaction shares one `maxChanges: 2` budget across both writes. The two reads see pending changes on the same connection and consume none of that budget.
 
-`$tx->one<PaymentInvoice>` reads the invoice ID and the updated `paid` flag. The [row](src/Billing/PaymentInvoice.kin) matches the migration’s `Int` column and rejects values other than 0 and 1. Before commit, `$tx->all<Receipt>` verifies that the invoice has exactly one receipt with the expected reference. Run the [disposable WAL fixture](tests/payment.py) from the project root:
+`$tx->one<PaymentInvoice>` reads the invoice ID and the updated `paid` flag. The [row](src/Billing/PaymentInvoice.kin) matches the migration’s `Int` column and rejects values other than 0 and 1. Before commit, `$tx->all<Receipt>` joins `receipts.invoice_id` to `invoices.id` and filters by the original invoice number. This checks that the receipt belongs to the requested invoice and that there is exactly one matching reference. Run the [disposable WAL fixture](tests/payment.py) from the project root:
 
 ```sh
 kin build bin/record-payment.kin
@@ -402,7 +402,9 @@ Both HTTP database grants must match the database name, scheme, address and port
 
 ## Read payment status and receipts together
 
-[payment-report](bin/payment-report.kin) uses two migration-checked queries in one `Sqlite::readTransaction`. The first finds `INV-001` and fixes the snapshot for both tables. The second binds its ID in `Query::table('receipts')->where('invoice_id', $invoice->id)->orderBy('reference')` to read up to 100 references. A payment committed between queries cannot pair an old status with a new receipt. The command formats the report after releasing the snapshot.
+[payment-report](bin/payment-report.kin) reads `INV-001` and up to 100 ordered receipt references in one `leftJoin` statement. The final `select` maps `invoices.paid` and `receipts.reference` to `PaymentLine`. An invoice without receipts yields one row with a null reference, so the report prints `Receipts: none`. A missing invoice yields no rows and the command reports `Invoice not found.`
+
+Run `kin permissions bin/payment-report.kin` and `kin permissions bin/record-payment.kin` to compare the left and inner joins. Each lists both tables and the keys declared by the [payments migration](database/migrations/payments/0001_create_payments.kin). Neither join needs a separate grant.
 
 The [payment fixture](#record-a-payment-and-receipt-together) supplies `--allow-sqlite-live-read=payments=PATH` to open the WAL database and `--allow-sqlite-read-scope=payments` to hold the snapshot. No writer grant is needed. While a payment is pending, the report shows `unpaid` and `Receipts: none`. After commit it prints:
 

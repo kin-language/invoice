@@ -36,7 +36,10 @@ $result = Sqlite::transaction<Int, PaymentError>(
         if ($receipts == 0) { return Ok(0); }
 
         $rows = $tx->all<Receipt>(
-            Query::table('receipts')->where('invoice_id', $invoice->id),
+            Query::table('receipts')
+                ->join('invoices', 'receipts.invoice_id', 'invoices.id')
+                ->where('invoices.number', $number)
+                ->select(reference: 'receipts.reference'),
             maxRows: 1,
         )?;
         $matches = match ($rows->first()) { Some($receipt) => $receipt->reference == $reference, None => false };

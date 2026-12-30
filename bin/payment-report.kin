@@ -1,4 +1,4 @@
-use App\Billing\PaymentInvoice;
+use App\Billing\PaymentInvoiceError;
 use App\Billing\PaymentReport;
 use App\Billing\Receipt;
 use Kin\Cli\ExitStatus;
@@ -7,17 +7,38 @@ use Kin\Database\ReadTransactionFailure;
 use Kin\Database\Sqlite;
 use Kin\IO\Stderr;
 
+#[Row] #[Record] final class PaymentLine
+{
+    public Int $paid;
+    public ?String $reference;
+
+    #[Validate]
+    private static function validate(Int $paid, ?String $reference): ?PaymentInvoiceError
+    {
+        if ($paid != 0 && $paid != 1) { return PaymentInvoiceError::InvalidPaidFlag; }
+        return null;
+    }
+}
+
 #[Effects(Effect::SqliteLiveRead, Effect::SqliteReadScope, Effect::Stdout, Effect::Stderr)]
 $number = 'INV-001';
 $result = Sqlite::readTransaction<PaymentReport, String>('payments', fn ($tx) {
-    $row = $tx->one<PaymentInvoice>(Query::table('invoices')->where('number', $number))?;
-    ?PaymentInvoice $invoice = match ($row) { Some($state) => $state, None => null };
-    if ($invoice == null) { return Err(ReadTransactionFailure::Aborted("Invoice not found.\n")); }
-    $receipts = $tx->all<Receipt>(
-        Query::table('receipts')->where('invoice_id', $invoice->id)->orderBy('reference'),
+    $lines = $tx->all<PaymentLine>(
+        Query::table('invoices')
+            ->leftJoin('receipts', 'invoices.id', 'receipts.invoice_id')
+            ->where('invoices.number', $number)
+            ->orderBy('receipts.reference')
+            ->select(paid: 'invoices.paid', reference: 'receipts.reference'),
         maxRows: 100,
     )?;
-    return Ok(PaymentReport::fromPayment($invoice->isPaid(), $receipts));
+    ?Bool $paid = match ($lines->first()) { Some($line) => $line->paid == 1, None => null };
+    if ($paid == null) { return Err(ReadTransactionFailure::Aborted("Invoice not found.\n")); }
+    MutableList<Receipt> $receipts = [];
+    foreach ($lines as $line) {
+        $reference = $line->reference;
+        if ($reference != null) { $receipts[] = new Receipt($reference); }
+    }
+    return Ok(PaymentReport::fromPayment($paid, $receipts->freeze()));
 });
 
 ($ok, $message) = match ($result) {

@@ -102,3 +102,8 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         excess = subprocess.run(outstanding, capture_output=True)
         assert excess.returncode == 1 and not excess.stdout
         assert excess.stderr == b'Could not list outstanding invoices.\n'
+
+        connection.execute("UPDATE invoices SET number = 'INV-999' WHERE id = 17")
+        missing = subprocess.run(report, capture_output=True)
+        assert missing.returncode == 1 and not missing.stdout
+        assert missing.stderr == b'Invoice not found.\n'
