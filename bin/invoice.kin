@@ -1,9 +1,11 @@
+use App\Billing\CachePolicy;
 use App\Billing\DiscountRate;
 use App\Billing\HalfAway;
 use App\Billing\HalfEven;
 use App\Billing\Invoice;
 use App\Billing\InvoiceCalculator;
 use App\Billing\LineItem;
+use App\Billing\NoStore;
 use App\Billing\PaymentStatus;
 use App\Billing\SplitRequest;
 use Kin\Binary\BinaryFailure;
@@ -24,6 +26,7 @@ use function App\Billing\row;
 use function App\Billing\splitInvoice;
 use function App\Billing\statusFields;
 
+#[Provide(CachePolicy::class, NoStore::class)]
 readonly Map<String, Int> $lineDiscounts = ['PEN' => 30, 'SAMPLE' => 50, 'BULK' => 175, 'BOOK' => 400];
 readonly Map<String, Int> $invoiceDiscounts = ['WELCOME' => 125, 'MEMBER' => 200, 'STUDENT' => 250, 'LOYAL' => 300, 'VIP' => 500];
 

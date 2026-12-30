@@ -1,0 +1,13 @@
+namespace App\Billing;
+
+use Kin\Http\HttpFailure;
+use Kin\Http\Response;
+
+#[Record]
+final class NoStore implements CachePolicy
+{
+    public function apply(Response $response): Result<Response, HttpFailure>
+    {
+        return $response->withHeader('Cache-Control', 'no-store');
+    }
+}

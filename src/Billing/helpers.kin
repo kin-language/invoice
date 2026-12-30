@@ -40,7 +40,7 @@ function paymentLink(String $invoice, ?Query $details = null): Result<Url, LinkF
 }
 
 #[Pure]
-function previewPaymentLink(Url $url, Query $details): Result<String, HttpFailure>
+function previewPaymentLink(Url $url, Query $details, #[Inject] CachePolicy $policy): Result<String, HttpFailure>
 {
     $request = Request::create(Method::Head, $url)?;
     $matches = match ($request->query()) {
@@ -48,7 +48,7 @@ function previewPaymentLink(Url $url, Query $details): Result<String, HttpFailur
         Err($failure) => false,
     };
     $empty = Response::empty(match ($matches) { true => 200, false => 400 })?;
-    $response = $empty->withHeader('Cache-Control', 'no-store')?;
+    $response = $policy->apply($empty)?;
     $cache = $response->singleHeader('cache-control')? ?? 'unspecified';
     $method = $request->method->value;
     $code = $response->status->code;

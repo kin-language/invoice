@@ -1,4 +1,6 @@
+use App\Billing\CachePolicy;
 use App\Billing\InvoiceSample;
+use App\Billing\NoStore;
 use App\Billing\PaymentInvoice;
 use App\Billing\PaymentReport;
 use App\Billing\PaymentState;
@@ -127,12 +129,14 @@ function respond(Request $request, RouteMatch<Action> $hit, SqliteReader $db): R
 }
 
 #[Effects(Effect::SqliteLiveRead, Effect::HttpSqliteReadScope)]
-function handle(Request $request, Router<Action> $router, SqliteReader $db): Result<Response, HttpFailure>
+function handle(Request $request, Router<Action> $router, SqliteReader $db,
+    #[Inject] CachePolicy $policy): Result<Response, HttpFailure>
 {
     $response = $router->dispatchRead($request, $db, respond(...), middleware: [])?;
-    return $response->withHeader('Cache-Control', 'no-store');
+    return $policy->apply($response);
 }
 
+#[Provide(CachePolicy::class, NoStore::class)]
 #[Effects(Effect::HttpListen, Effect::SqliteLiveRead, Effect::HttpSqliteRead, Effect::HttpSqliteReadScope)]
 return match (Router::create([
     new Route(Method::Get, '/health', Action::Health),

@@ -1,4 +1,6 @@
+use App\Billing\CachePolicy;
 use App\Billing\InvoiceSample;
+use App\Billing\NoStore;
 use App\Billing\SamplePage;
 use Kin\Cli\ExitStatus;
 use Kin\Database\CursorRoute;
@@ -90,12 +92,14 @@ function samples(Request $request, RouteMatch<Int> $hit, SignedCursor $cursors, 
 }
 
 #[Effects(Effect::HttpCursorSign, Effect::HttpCursorVerify, Effect::SqliteLiveRead)]
-function handle(Request $request, Router<Int> $router, CursorRoute $route, SqliteReader $db): Result<Response, HttpFailure>
+function handle(Request $request, Router<Int> $router, CursorRoute $route, SqliteReader $db,
+    #[Inject] CachePolicy $policy): Result<Response, HttpFailure>
 {
     $response = $router->dispatchCursor($request, $route, $db, samples(...), middleware: [])?;
-    return $response->withHeader('Cache-Control', 'no-store');
+    return $policy->apply($response);
 }
 
+#[Provide(CachePolicy::class, NoStore::class)]
 #[Effects(Effect::HttpsListen, Effect::HttpCursorSign, Effect::HttpCursorVerify, Effect::SqliteLiveRead, Effect::HttpSqliteRead)]
 return match (Router::create([
     new Route(Method::Get, '/samples', 1, name: 'samples.index'),

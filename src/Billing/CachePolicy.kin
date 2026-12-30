@@ -1,0 +1,9 @@
+namespace App\Billing;
+
+use Kin\Http\HttpFailure;
+use Kin\Http\Response;
+
+interface CachePolicy
+{
+    public function apply(Response $response): Result<Response, HttpFailure>;
+}

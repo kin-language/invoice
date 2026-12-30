@@ -508,6 +508,8 @@ The offline preview and `check-payment-link` share the named route `invoices.sho
 
 The [offline HTTP preview](src/Billing/helpers.kin) builds a `HEAD` request for that URL and a simulated `200` response with no body. It reads `Cache-Control: no-store` using a lowercase header lookup. Kin validates both records locally. The status does not establish that the link is live or that anyone paid.
 
+The [CLI](bin/invoice.kin), [payment server](bin/payment-server.kin) and [signed sample server](bin/signed-samples.kin) each bind [CachePolicy](src/Billing/CachePolicy.kin) to [NoStore](src/Billing/NoStore.kin) with `#[Provide(CachePolicy::class, NoStore::class)]`. Kin supplies the trailing `#[Inject] CachePolicy $policy` to `previewPaymentLink` for the script and to each listener's `handle` per request. The policy sets the same header on the preview and real responses. Database and cursor permissions still require explicit grants.
+
 The catalog uses `keyBy()` because each SKU must identify one product. A second `PEN` at index 3 conflicts with the original at index 1. Kin reports both zero-based indexes and rejects the catalog instead of overwriting the price.
 
 `sortBy()` creates a price list without changing the source catalog. The pen and eraser both cost 245 cents, so they appear in their original order, pen first.
