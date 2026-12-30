@@ -328,6 +328,7 @@ Run [renumber-draft](bin/renumber-draft.kin) against a [disposable fixture](test
 
 ```sh
 kin build bin/renumber-draft.kin
+kin build bin/draft-discounts.kin
 python3 tests/renumber.py
 ```
 
@@ -336,6 +337,12 @@ python3 tests/renumber.py
 The fixture applies the migration to a fresh SQLite database in write-ahead logging (WAL) mode in a private directory under `build/`. It adds a test-only `lines` table, grants `--allow-sqlite-write=drafts=PATH` only to the writer and removes the directory afterward.
 
 Changing `DRAFT-001` to `DRAFT-003` also updates its lines through `ON UPDATE CASCADE`. With three lines, the four changes exceed `maxChanges: 3`, so Kin rolls back the entire update. The fixture removes one line and tries again. The command prints `Drafts renumbered: 1` because only the draft counts toward the reported total. Running it again finds no matching draft and reports zero. If Kin cannot confirm a commit, check the stored numbers before retrying.
+
+### Page through draft discounts
+
+Run `./build/draft-discounts --allow-sqlite-read=drafts=PATH` on a standalone backup of the drafts database. The [report](bin/draft-discounts.kin) reads two drafts per page, largest discount first. Within each discount it lists drafts by ascending ID. Every page reads the same snapshot.
+
+The fixture puts three 50-cent drafts across two pages. The first page ends at ID zero. Passing `$page->next` back to `Sqlite::page` as `after:` picks up the third 50-cent draft, then moves to the 25-cent drafts even though their IDs start below zero. The report stops when the cursor is null.
 
 ## Edit a draft discount over loopback HTTPS
 

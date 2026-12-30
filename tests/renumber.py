@@ -45,3 +45,20 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         assert connection.execute('SELECT draft, name FROM lines ORDER BY name').fetchall() == [
             ('DRAFT-003', 'Eraser'), ('DRAFT-002', 'Notebook'), ('DRAFT-003', 'Pen')]
         assert not connection.execute('PRAGMA foreign_key_check').fetchall()
+
+    snapshot = Path(directory) / 'discounts.db'
+    report = ['./build/draft-discounts', f'--allow-sqlite-read=drafts={snapshot}']
+    with closing(sqlite3.connect(db)) as source, closing(sqlite3.connect(snapshot)) as copy:
+        source.backup(copy)
+        copy.execute('PRAGMA journal_mode=DELETE')
+        # The first page ends at (50, 0). The next page finishes the tie, then jumps back to ID -12.
+        copy.executescript('''
+            INSERT INTO drafts VALUES (0, 'DRAFT-005', 50, 0), (-7, 'DRAFT-006', 50, 0),
+                                      (-12, 'DRAFT-004', 25, 0);
+        ''')
+    expected = (b'DRAFT-006: 50 cents\nDRAFT-005: 50 cents\nDRAFT-002: 50 cents\n'
+                b'DRAFT-004: 25 cents\nDRAFT-003: 25 cents\n')
+    assert subprocess.check_output(report, timeout=10) == expected
+    with closing(sqlite3.connect(snapshot)) as copy:
+        copy.executescript("INSERT INTO drafts VALUES (-20, 'DRAFT-007', 0, 0);")
+    assert subprocess.check_output(report, timeout=10) == expected + b'DRAFT-007: 0 cents\n'

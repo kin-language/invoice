@@ -1,0 +1,36 @@
+use Kin\Cli\ExitStatus;
+use Kin\Database\Cursor;
+use Kin\Database\Query;
+use Kin\Database\Sqlite;
+use Kin\IO\Stderr;
+
+#[Row] #[Record] final class DraftDiscount
+{
+    public Int $id;
+    public String $number;
+    public Int $discount_cents;
+}
+
+#[Effects(Effect::SqliteRead, Effect::Stdout, Effect::Stderr)]
+?Cursor<Int> $after = null;
+while (true) {
+    ($items, $next, $failed) = match (Sqlite::page<DraftDiscount>(
+        'drafts',
+        Query::table('drafts')->orderByDesc('discount_cents')->orderBy('id'),
+        size: 2, after: $after,
+    )) {
+        Ok($page) => ($page->items, $page->next, false),
+        Err($reason) => ([], null, true),
+    };
+    if ($failed) {
+        Stderr::write("Could not read draft discounts.\n");
+        return ExitStatus::Failure;
+    }
+    if ($items->isEmpty()) { echo "No drafts.\n"; }
+    foreach ($items as $draft) {
+        echo "{$draft->number}: {$draft->discount_cents} cents\n";
+    }
+    $after = $next;
+    if ($after == null) { break; }
+}
+return ExitStatus::Success;
