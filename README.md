@@ -296,7 +296,14 @@ python3 tests/sqlite.py
 
 Run `kin migrate plan billing` to inspect the [invoice lines table and index](database/migrations/billing/0001_create_invoice_lines.kin) offline. The [fixture](tests/sqlite.py) creates a fresh, empty SQLite database in WAL mode in a private directory under `build/`. It runs `kin migrate status billing` with a live-read grant, then `kin migrate apply billing` with a separate `--allow-sqlite-migrate=billing=PATH` grant and checks that status changed from `pending` to `applied`.
 
-The fixture inserts sample lines, makes a standalone backup and grants the importer read access only to that backup. Two pens at 245 cents each, a 25-cent line discount and a 120-cent eraser give `Imported total: 585 cents`. The notebook belongs to another invoice. The fixture removes both databases afterward.
+The fixture inserts sample lines, makes a standalone backup and grants the importer read access only to that backup. `Sqlite::scalar` sums `discount_cents` for `INV-001`. The notebook and its 75-cent discount belong to another invoice. Two pens at 245 cents each, one 25-cent line discount and a 120-cent eraser give:
+
+```text
+Recorded line discounts: 25 cents
+Imported total: 585 cents
+```
+
+The scalar reports the recorded discounts. `LineItem` still applies each discount once when calculating the total. Zero is a valid sum. No matching lines give `null`, and a sum outside the signed 64-bit range gives `SqliteFailure::Overflow`. Both errors stop the import before it prints either amount.
 
 For your own snapshot with the same schema, run `./build/import-sqlite --allow-sqlite-read=billing=PATH`. Use a standalone SQLite backup in a trusted directory, never a live database. Kin reads it once at launch. Missing or invalid grants exit with status 2. No matching lines, a decoding error or more than 1,000 matching lines exit with status 1 without printing a partial total.
 

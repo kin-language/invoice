@@ -29,7 +29,7 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         connection.executescript('''
             INSERT INTO invoice_lines VALUES
                 ('INV-001', 'Pen', 245, 2, 25),
-                ('INV-002', 'Notebook', 3500, 1, 0),
+                ('INV-002', 'Notebook', 3500, 1, 75),
                 ('INV-001', 'Eraser', 120, 1, 0);
         ''')
         connection.backup(snapshot)
@@ -38,15 +38,30 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
     before = db.read_bytes()
     command = ['./build/import-sqlite']
     result = subprocess.run(command + [grant], capture_output=True, check=True)
-    assert result.stdout == b'Imported total: 585 cents\n' and not result.stderr
+    assert result.stdout == b'Recorded line discounts: 25 cents\nImported total: 585 cents\n' and not result.stderr
     assert db.read_bytes() == before
     print(result.stdout.decode(), end='')
 
     denied = subprocess.run(command, capture_output=True)
     assert denied.returncode == 2 and not denied.stdout
     db.chmod(0o600)
-    with closing(sqlite3.connect(db)) as connection:
-        connection.executescript("UPDATE invoice_lines SET unit_cents = 'invalid' WHERE name = 'Eraser';")
-    invalid = subprocess.run(command + [grant], capture_output=True)
-    assert invalid.returncode == 1 and not invalid.stdout
-    assert invalid.stderr == b'Could not read invoice lines.\n'
+    with closing(sqlite3.connect(db, isolation_level=None)) as connection:
+        connection.execute("UPDATE invoice_lines SET discount_cents = 0 WHERE name = 'Pen'")
+        zero = subprocess.run(command + [grant], capture_output=True, check=True)
+        assert zero.stdout == b'Recorded line discounts: 0 cents\nImported total: 610 cents\n' and not zero.stderr
+
+        connection.execute("UPDATE invoice_lines SET discount_cents = 9223372036854775807 WHERE invoice_number = 'INV-001'")
+        overflow = subprocess.run(command + [grant], capture_output=True)
+        assert overflow.returncode == 1 and not overflow.stdout
+        assert overflow.stderr == b'Line discount total overflowed.\n'
+
+        connection.execute("UPDATE invoice_lines SET discount_cents = 0 WHERE invoice_number = 'INV-001'")
+        connection.execute("UPDATE invoice_lines SET unit_cents = 'invalid' WHERE name = 'Eraser'")
+        invalid = subprocess.run(command + [grant], capture_output=True)
+        assert invalid.returncode == 1 and not invalid.stdout
+        assert invalid.stderr == b'Could not read invoice lines.\n'
+
+        connection.execute("DELETE FROM invoice_lines WHERE invoice_number = 'INV-001'")
+        empty = subprocess.run(command + [grant], capture_output=True)
+        assert empty.returncode == 1 and not empty.stdout
+        assert empty.stderr == b'No lines for INV-001.\n'
