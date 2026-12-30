@@ -345,7 +345,7 @@ The fixture supplies these four database grants alongside the HTTPS listener and
 
 ## Record a payment and receipt together
 
-[record-payment](bin/record-payment.kin) marks `INV-001` paid and inserts receipt `PAY-001` in one `Sqlite::transaction`. Both writes use literal SQL. The two `Query::table` reads see pending changes on the same connection and consume none of the `maxChanges: 2` budget.
+[record-payment](bin/record-payment.kin) marks `INV-001` paid and inserts receipt `PAY-001` in one `Sqlite::transaction`. Both `$tx->execute` calls use `Query::table` so Kin checks the update and insert against the payments migrations. The transaction shares one `maxChanges: 2` budget across both writes. The two reads see pending changes on the same connection and consume none of that budget.
 
 `$tx->one<PaymentInvoice>` reads the invoice ID and the updated `paid` flag. The [row](src/Billing/PaymentInvoice.kin) matches the migration’s `Int` column and rejects values other than 0 and 1. Before commit, `$tx->all<Receipt>` verifies that the invoice has exactly one receipt with the expected reference. Run the [disposable WAL fixture](tests/payment.py) from the project root:
 

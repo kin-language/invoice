@@ -16,8 +16,7 @@ $result = Sqlite::transaction<Int, PaymentError>(
     'payments',
     fn ($tx) {
         $changed = $tx->execute(
-            'UPDATE invoices SET paid = ? WHERE number = ? AND paid = ?',
-            [true, $number, false],
+            Query::table('invoices')->where('number', $number)->where('paid', 0)->update(paid: 1),
         )?;
         if ($changed != 1) {
             return Err(TransactionFailure::Aborted(PaymentError::NotOutstanding));
@@ -29,8 +28,7 @@ $result = Sqlite::transaction<Int, PaymentError>(
         }
         // Even a handled insert failure forces the outer transaction to roll back.
         $receipts = match ($tx->execute(
-            'INSERT INTO receipts (reference, invoice_id) VALUES (?, ?)',
-            [$reference, $invoice->id],
+            Query::table('receipts')->insert(reference: $reference, invoice_id: $invoice->id),
         )) {
             Ok($count) => $count,
             Err($error) => 0,
