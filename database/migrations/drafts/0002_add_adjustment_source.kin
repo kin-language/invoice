@@ -1,0 +1,3 @@
+use Kin\Database\Schema;
+
+return [Schema::add('discount_adjustments', Schema::text('source', default: 'unspecified'))];

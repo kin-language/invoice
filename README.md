@@ -4,7 +4,7 @@ Start with [bin/invoice.kin](bin/invoice.kin). It builds a two-item invoice, spl
 
 With `kin` and `blood` on your path, run `./test.sh` to build the commands, check the demo against [expected.txt](expected.txt) and test imports and exports. On Debian, install `g++`, `binutils` and `libre2-dev` for the native RE2 build and `openssl` for disposable test keys.
 
-The SQLite fixtures need Python 3 with `sqlite3`. Migrations and writes also need Linux with `/proc/self/fd`. Before the first offline build, run `blood pkg add bsqlite --caps Clock,Fs,Random,Stdio --dry-run` from the Kin compiler checkout to populate the Blood 0.0.27 cache.
+The SQLite fixtures need Python 3 with `sqlite3`. Migrations and writes also need Linux with `/proc/self/fd`. Before the first offline build, run `blood pkg add bsqlite --caps Clock,Fs,Random,Stdio --dry-run` from the Kin compiler checkout to populate the Blood 0.0.28 cache.
 
 ## Calculate a total over loopback HTTPS
 
@@ -18,9 +18,9 @@ Clients can reuse one HTTPS connection for up to 50 requests, including the firs
 
 On Ctrl-C or SIGTERM, Kin stops accepting connections, closes unfinished uploads and handshakes, and returns 503 to queued session requests. With `drainTimeoutMs: 5000`, running handlers, responses and TLS shutdown share a five-second budget. If it expires, Kin closes the remaining sockets and waits for workers before exiting with an error. A write can still commit even if the client misses the reply.
 
-Use synthetic data only. Blood 0.0.27 describes its TLS implementation as pre-alpha and unaudited. Other local processes can reach this development server without authenticating. The default demo and test suite never open a listening socket.
+Use synthetic data only. Blood 0.0.28 describes its TLS implementation as pre-alpha and unaudited. Other local processes can reach this development server without authenticating. The default demo and test suite never open a listening socket.
 
-With Blood 0.0.27, run `blood pkg add http --dry-run` from the Kin compiler checkout once to populate the package cache. The dry run may report that adding the dependency requires authority approval. Kin supplies the grants for its frozen server build. Then run these commands from Invoice:
+With Blood 0.0.28, run `blood pkg add http --dry-run` from the Kin compiler checkout once to populate the package cache. The dry run may report that adding the dependency requires authority approval. Kin supplies the grants for its frozen server build. Then run these commands from Invoice:
 
 This Linux example creates a one-day identity in memory outside the checkout. OpenSSL generates the certificate and private key. Blood serves TLS 1.3. The listener checks the IP address, dates, key and file permissions before binding. Use regular files with no symlinks in their paths.
 
@@ -324,9 +324,11 @@ kin build bin/draft-server.kin
 python3 tests/draft-server.py
 ```
 
-The test applies the [drafts migration](database/migrations/drafts/0001_create_drafts.kin) to a fresh, empty WAL database, separate from the renumbering example. Only the migration command gets the migration grant. The fixture adds a test-only preview table and index to exercise cascading updates.
+The test applies the [drafts migrations](database/migrations/drafts) to a fresh, empty WAL database, separate from the renumbering example. Only the migration command gets the migration grant. The fixture adds a test-only preview table and index to exercise cascading updates.
 
-The test sends `POST /drafts/DRAFT-001/discount` with `Origin: https://127.0.0.1:8444`, `Content-Type: application/json` and `{"discountCents":25,"expectedRevision":3}`. After updating the draft, `$tx->one<DraftDiscount>` uses `Query::table('drafts')` to find the pending row by number and revision on the writer connection. The insert records its ID, revision and discount in `discount_adjustments`. Both writes use literal SQL. Only after both commit does the route return 204. The draft and adjustment now agree on revision 4 and 25 cents off.
+The test sends `POST /drafts/DRAFT-001/discount` with `Origin: https://127.0.0.1:8444`, `Content-Type: application/json` and `{"discountCents":25,"expectedRevision":3}`. The handler uses `Query::table` for all three statements. It updates only the requested draft at the expected revision, reads the pending row on the same connection and inserts its ID, revision and discount into `discount_adjustments`. Only after both writes commit does the route return 204. The draft and adjustment now agree on revision 4 and 25 cents off.
+
+The insert omits `source`, so SQLite supplies the database’s own default. The [second migration](database/migrations/drafts/0002_add_adjustment_source.kin) sets it to `unspecified`. A conflicting edit leaves the existing adjustment’s explicit `import` source intact.
 
 The two writes share `maxChanges: 2`. A cascading preview update would make three changes, so the transaction rolls back. A conflicting adjustment also rolls back the draft update and returns 409. A stale or missing draft returns 409 before the insert. A busy writer returns 503. Check the stored revision and adjustment before retrying a lost response.
 

@@ -85,11 +85,11 @@ with tempfile.TemporaryDirectory(dir='/dev/shm') as directory:
                 assert db.execute('SELECT * FROM previews').fetchall() == [('DRAFT-001', 3)]
                 assert not db.execute('SELECT * FROM discount_adjustments').fetchall()
                 db.execute('DELETE FROM previews')
-                db.execute('INSERT INTO discount_adjustments VALUES (17, 4, 75)')
+                db.execute("INSERT INTO discount_adjustments (draft_id, revision, discount_cents, source) VALUES (17, 4, 75, 'import')")
                 post(409)  # The revision matches, but the second statement conflicts.
                 assert db.execute('SELECT * FROM drafts ORDER BY number').fetchall() == [
                     (17, 'DRAFT-001', 0, 3), (42, 'DRAFT-002', 50, 3)]
-                assert db.execute('SELECT * FROM discount_adjustments').fetchall() == [(17, 4, 75)]
+                assert db.execute('SELECT * FROM discount_adjustments').fetchall() == [(17, 4, 75, 'import')]
                 db.execute('DELETE FROM discount_adjustments')
                 db.execute('BEGIN IMMEDIATE')
                 post(503)
@@ -98,7 +98,7 @@ with tempfile.TemporaryDirectory(dir='/dev/shm') as directory:
                 post(409, cents=99)
                 assert db.execute('SELECT * FROM drafts ORDER BY number').fetchall() == [
                     (17, 'DRAFT-001', 25, 4), (42, 'DRAFT-002', 50, 3)]
-                assert db.execute('SELECT * FROM discount_adjustments').fetchall() == [(17, 4, 25)]
+                assert db.execute('SELECT * FROM discount_adjustments').fetchall() == [(17, 4, 25, 'unspecified')]
 
                 # SQLite now stores the pending discount as text. The typed read must undo the update.
                 db.executescript('''
@@ -108,7 +108,7 @@ with tempfile.TemporaryDirectory(dir='/dev/shm') as directory:
                 ''')
                 post(500, cents=60, revision=4)
                 assert db.execute("SELECT discount_cents, revision FROM drafts WHERE number='DRAFT-001'").fetchone() == ('25', 4)
-                assert db.execute('SELECT * FROM discount_adjustments').fetchall() == [(17, 4, 25)]
+                assert db.execute('SELECT * FROM discount_adjustments').fetchall() == [(17, 4, 25, 'unspecified')]
             finally:
                 server.terminate()
                 assert server.wait(timeout=7) == 0

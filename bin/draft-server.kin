@@ -47,8 +47,8 @@ function discount(Request $request, RouteMatch<String> $hit, SqliteWriter $db): 
     $revision = $edit->expectedRevision + 1;
     $result = $db->transaction<Int, DiscountError>(fn ($tx) {
         $changed = $tx->execute(
-            'UPDATE drafts SET discount_cents = ?, revision = ? WHERE number = ? AND revision = ?',
-            [$edit->discountCents, $revision, $number, $edit->expectedRevision],
+            Query::table('drafts')->where('number', $number)->where('revision', $edit->expectedRevision)
+                ->update(discount_cents: $edit->discountCents, revision: $revision),
         )?;
         if ($changed != 1) {
             return Err(RequestTransactionFailure::Aborted(DiscountError::StaleDraft));
@@ -61,8 +61,9 @@ function discount(Request $request, RouteMatch<String> $hit, SqliteWriter $db): 
             return Err(RequestTransactionFailure::Aborted(DiscountError::StaleDraft));
         }
         return $tx->execute(
-            'INSERT INTO discount_adjustments (draft_id, revision, discount_cents) VALUES (?, ?, ?)',
-            [$draft->id, $draft->revision, $draft->discount_cents],
+            Query::table('discount_adjustments')->insert(
+                draft_id: $draft->id, revision: $draft->revision, discount_cents: $draft->discount_cents,
+            ),
         );
     }, maxChanges: 2);
     return match ($result) {
