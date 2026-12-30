@@ -1,4 +1,5 @@
 use Kin\Cli\ExitStatus;
+use Kin\Database\Query;
 use Kin\Database\Sqlite;
 use Kin\Database\SqliteWriteFailure;
 use Kin\IO\Stderr;
@@ -8,8 +9,7 @@ $old = 'DRAFT-001';
 $new = 'DRAFT-003';
 ($ok, $message) = match (Sqlite::execute(
     'drafts',
-    'UPDATE drafts SET number = ? WHERE number = ?',
-    [$new, $old],
+    Query::table('drafts')->where('number', $old)->update(number: $new),
     maxChanges: 3,
 )) {
     Ok($count) => (true, "Drafts renumbered: {$count}\n"),

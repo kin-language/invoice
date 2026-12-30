@@ -1,3 +1,4 @@
+import os
 import sqlite3
 import subprocess
 import tempfile
@@ -9,11 +10,15 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
     db = Path(directory) / 'drafts.db'
     command = ['./build/renumber-draft', f'--allow-sqlite-write=drafts={db}']
     with closing(sqlite3.connect(db)) as connection:
+        mode = connection.execute('PRAGMA journal_mode=WAL').fetchone()
+        assert mode == ('wal',)
+    subprocess.run([os.environ.get('KIN') or 'kin', 'migrate', 'apply', 'drafts',
+                    f'--allow-sqlite-migrate=drafts={db}'], check=True)
+    with closing(sqlite3.connect(db)) as connection:
         connection.executescript('''
-            PRAGMA journal_mode=WAL;
-            CREATE TABLE drafts(number TEXT PRIMARY KEY);
+            PRAGMA foreign_keys=ON;
             CREATE TABLE lines(draft TEXT REFERENCES drafts(number) ON UPDATE CASCADE, name TEXT);
-            INSERT INTO drafts VALUES ('DRAFT-001'), ('DRAFT-002');
+            INSERT INTO drafts (number, discount_cents, revision) VALUES ('DRAFT-001', 25, 4), ('DRAFT-002', 50, 3);
             INSERT INTO lines VALUES ('DRAFT-001', 'Pen'), ('DRAFT-001', 'Eraser'),
                                      ('DRAFT-002', 'Notebook'), ('DRAFT-001', 'Ruler');
         ''')
@@ -35,8 +40,8 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
     repeated = subprocess.run(command, capture_output=True, check=True)
     assert repeated.stdout == b'Drafts renumbered: 0\n' and not repeated.stderr
     with closing(sqlite3.connect(db)) as connection:
-        assert connection.execute('SELECT number FROM drafts ORDER BY number').fetchall() == [
-            ('DRAFT-002',), ('DRAFT-003',)]
+        assert connection.execute('SELECT number, discount_cents, revision FROM drafts ORDER BY number').fetchall() == [
+            ('DRAFT-002', 50, 3), ('DRAFT-003', 25, 4)]
         assert connection.execute('SELECT draft, name FROM lines ORDER BY name').fetchall() == [
             ('DRAFT-003', 'Eraser'), ('DRAFT-002', 'Notebook'), ('DRAFT-003', 'Pen')]
         assert not connection.execute('PRAGMA foreign_key_check').fetchall()

@@ -4,7 +4,7 @@ Start with [bin/invoice.kin](bin/invoice.kin). It builds a two-item invoice, spl
 
 With `kin` and `blood` on your path, run `./test.sh` to build the commands, check the demo against [expected.txt](expected.txt) and test imports and exports. On Debian, install `g++`, `binutils` and `libre2-dev` for the native RE2 build and `openssl` for disposable test keys.
 
-The SQLite fixtures need Python 3 with `sqlite3`. Migrations and writes also need Linux with `/proc/self/fd`. Before the first offline build, run `blood pkg add bsqlite --caps Clock,Fs,Stdio --dry-run` from the Kin compiler checkout to populate the Blood 0.0.26 cache.
+The SQLite fixtures need Python 3 with `sqlite3`. Migrations and writes also need Linux with `/proc/self/fd`. Before the first offline build, run `blood pkg add bsqlite --caps Clock,Fs,Random,Stdio --dry-run` from the Kin compiler checkout to populate the Blood 0.0.27 cache.
 
 ## Calculate a total over loopback HTTPS
 
@@ -18,9 +18,9 @@ Clients can reuse one HTTPS connection for up to 50 requests, including the firs
 
 On Ctrl-C or SIGTERM, Kin stops accepting connections, closes unfinished uploads and handshakes, and returns 503 to queued session requests. With `drainTimeoutMs: 5000`, running handlers, responses and TLS shutdown share a five-second budget. If it expires, Kin closes the remaining sockets and waits for workers before exiting with an error. A write can still commit even if the client misses the reply.
 
-Use synthetic data only. Blood 0.0.26 describes its TLS implementation as pre-alpha and unaudited. Other local processes can reach this development server without authenticating. The default demo and test suite never open a listening socket.
+Use synthetic data only. Blood 0.0.27 describes its TLS implementation as pre-alpha and unaudited. Other local processes can reach this development server without authenticating. The default demo and test suite never open a listening socket.
 
-With Blood 0.0.26, run `blood pkg add http --dry-run` from the Kin compiler checkout once to populate the package cache. The dry run may report that adding the dependency requires authority approval. Kin supplies the grants for its frozen server build. Then run these commands from Invoice:
+With Blood 0.0.27, run `blood pkg add http --dry-run` from the Kin compiler checkout once to populate the package cache. The dry run may report that adding the dependency requires authority approval. Kin supplies the grants for its frozen server build. Then run these commands from Invoice:
 
 This Linux example creates a one-day identity in memory outside the checkout. OpenSSL generates the certificate and private key. Blood serves TLS 1.3. The listener checks the IP address, dates, key and file permissions before binding. Use regular files with no symlinks in their paths.
 
@@ -309,7 +309,9 @@ kin build bin/renumber-draft.kin
 python3 tests/renumber.py
 ```
 
-The fixture creates a separate SQLite database in write-ahead logging (WAL) mode in a private directory under `build/`. It grants `--allow-sqlite-write=drafts=PATH` only to the writer and removes the directory afterward.
+`Sqlite::execute` takes `Query::table('drafts')->where('number', $old)->update(number: $new)`. Kin checks the filter and assignment against the [drafts migration](database/migrations/drafts/0001_create_drafts.kin). The update leaves the discount and revision unchanged.
+
+The fixture applies the migration to a fresh SQLite database in write-ahead logging (WAL) mode in a private directory under `build/`. It adds a test-only `lines` table, grants `--allow-sqlite-write=drafts=PATH` only to the writer and removes the directory afterward.
 
 Changing `DRAFT-001` to `DRAFT-003` also updates its lines through `ON UPDATE CASCADE`. With three lines, the four changes exceed `maxChanges: 3`, so Kin rolls back the entire update. The fixture removes one line and tries again. The command prints `Drafts renumbered: 1` because only the draft counts toward the reported total. Running it again finds no matching draft and reports zero. If Kin cannot confirm a commit, check the stored numbers before retrying.
 
