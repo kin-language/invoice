@@ -1,3 +1,4 @@
+use Kin\Cli\Args;
 use Kin\Cli\ExitStatus;
 use Kin\Database\Query;
 use Kin\Database\Sqlite;
@@ -11,12 +12,20 @@ use Kin\IO\Stderr;
     public ?Int $cents;
 }
 
-#[Effects(Effect::SqliteRead, Effect::Stdout, Effect::Stderr)]
+#[Effects(Effect::Args, Effect::SqliteRead, Effect::Stdout, Effect::Stderr)]
+$args = Args::all();
+$multiLine = $args == ['--multi-line'];
+if (!$args->isEmpty() && !$multiLine) {
+    Stderr::write("Usage: discount-report --allow-sqlite-read=billing=PATH [-- --multi-line]\n");
+    return ExitStatus::Usage;
+}
+$minimum = match ($multiLine) { true => 2, false => 1 };
 ($invoices, $error) = match (Sqlite::all<InvoiceDiscounts>(
     'billing',
     Query::table('invoice_lines')
         ->groupBy(number: 'invoice_number')
         ->select(lines: Query::count(), cents: Query::sum('discount_cents'))
+        ->having('lines', '>=', $minimum)
         ->orderByDesc('cents'),
     maxRows: 100,
 )) {
@@ -29,7 +38,10 @@ if (!$error->isEmpty()) {
     Stderr::write($error);
     return ExitStatus::Failure;
 }
-if ($invoices->isEmpty()) { echo "No invoices.\n"; }
+if ($invoices->isEmpty()) {
+    if ($multiLine) { echo "No multi-line invoices.\n"; }
+    else { echo "No invoices.\n"; }
+}
 foreach ($invoices as $invoice) {
     $discount = match ($invoice->cents) {
         null => 'unknown',

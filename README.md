@@ -318,7 +318,9 @@ INV-003: lines: 2, discount: 75 cents
 INV-001: lines: 2, discount: 25 cents
 ```
 
-An empty snapshot prints `No invoices.` The limit of 100 applies to invoices, not lines. A 101st invoice or an overflowing sum stops the report before it prints any rows.
+To compare only invoices with at least two lines, run `./build/discount-report --allow-sqlite-read=billing=PATH -- --multi-line`. The report applies `having('lines', '>=', $minimum)` after grouping, so it keeps `INV-003` and `INV-001` with their full discounts and skips `INV-002`. Two units on one line still count as one line.
+
+When no invoices match, the report prints `No invoices.` by default or `No multi-line invoices.` with `--multi-line`. The limit of 100 applies to matching invoices. A 101st match or an overflowing sum stops the report before it prints any rows.
 
 ## Renumber a draft in SQLite
 

@@ -48,6 +48,14 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         b'INV-003: lines: 2, discount: 75 cents\n'
         b'INV-001: lines: 2, discount: 25 cents\n'
     ) and not grouped.stderr
+    multi = [*report, '--', '--multi-line']
+    assert subprocess.check_output(multi) == (
+        b'INV-003: lines: 2, discount: 75 cents\n'
+        b'INV-001: lines: 2, discount: 25 cents\n'
+    )
+    invalid_option = subprocess.run([*multi, '--extra'], capture_output=True)
+    assert invalid_option.returncode == 2 and not invalid_option.stdout
+    assert invalid_option.stderr.startswith(b'Usage: discount-report ')
     assert db.read_bytes() == before
     print(result.stdout.decode(), end='')
     print(grouped.stdout.decode(), end='')
@@ -83,6 +91,7 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         assert subprocess.check_output(report) == b'No invoices.\n'
         insert = "INSERT INTO invoice_lines VALUES (?, 'Pen', 245, 1, 0)"
         connection.executemany(insert, [(f'INV-{n:03}',) for n in range(100)])
+        assert subprocess.check_output(multi) == b'No multi-line invoices.\n'
         connection.execute(insert, ('INV-000',))
         rows = subprocess.check_output(report).splitlines()
         assert len(rows) == 100 and rows[0] == b'INV-000: lines: 2, discount: 0 cents'
@@ -90,3 +99,4 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         excess = subprocess.run(report, capture_output=True)
         assert excess.returncode == 1 and not excess.stdout
         assert excess.stderr == b'More than 100 invoices.\n'
+        assert subprocess.check_output(multi) == b'INV-000: lines: 2, discount: 0 cents\n'
