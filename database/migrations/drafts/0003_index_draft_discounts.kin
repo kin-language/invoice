@@ -1,0 +1,3 @@
+use Kin\Database\Schema;
+
+return [Schema::index('drafts', 'drafts_by_discount', [Schema::desc('discount_cents'), 'id'])];

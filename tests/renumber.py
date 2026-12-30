@@ -15,6 +15,8 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
     subprocess.run([os.environ.get('KIN') or 'kin', 'migrate', 'apply', 'drafts',
                     f'--allow-sqlite-migrate=drafts={db}'], check=True)
     with closing(sqlite3.connect(db)) as connection:
+        keys = "SELECT name, desc FROM pragma_index_xinfo('drafts_by_discount') WHERE key ORDER BY seqno"
+        assert connection.execute(keys).fetchall() == [('discount_cents', 1), ('id', 0)]
         connection.executescript('''
             PRAGMA foreign_keys=ON;
             CREATE TABLE lines(draft TEXT REFERENCES drafts(number) ON UPDATE CASCADE, name TEXT);

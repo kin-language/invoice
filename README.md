@@ -342,6 +342,8 @@ Changing `DRAFT-001` to `DRAFT-003` also updates its lines through `ON UPDATE CA
 
 Run `./build/draft-discounts --allow-sqlite-read=drafts=PATH` on a standalone backup of the drafts database. The [report](bin/draft-discounts.kin) reads two drafts per page, largest discount first. Within each discount it lists drafts by ascending ID. Every page reads the same snapshot.
 
+The [third drafts migration](database/migrations/drafts/0003_index_draft_discounts.kin) adds `drafts_by_discount` with `[Schema::desc('discount_cents'), 'id']`. The query keeps both directions explicit. The report includes the draft number as text, so Kin uses its general cursor query rather than the fixed-width optimization.
+
 The fixture puts three 50-cent drafts across two pages. The first page ends at ID zero. Passing `$page->next` back to `Sqlite::page` as `after:` picks up the third 50-cent draft, then moves to the 25-cent drafts even though their IDs start below zero. The report stops when the cursor is null.
 
 ## Edit a draft discount over loopback HTTPS
