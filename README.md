@@ -291,6 +291,7 @@ To build just this command, run `kin build bin/import-file.kin`. Replace `build/
 
 ```sh
 kin build bin/import-sqlite.kin
+kin build bin/discount-report.kin
 python3 tests/sqlite.py
 ```
 
@@ -306,6 +307,18 @@ Imported total: 585 cents
 The scalar reports the recorded discounts. `LineItem` still applies each discount once when calculating the total. Zero is a valid sum. No matching lines give `null`, and a sum outside the signed 64-bit range gives `SqliteFailure::Overflow`. Both errors stop the import before it prints either amount.
 
 For your own snapshot with the same schema, run `./build/import-sqlite --allow-sqlite-read=billing=PATH`. Use a standalone SQLite backup in a trusted directory, never a live database. Kin reads it once at launch. Missing or invalid grants exit with status 2. No matching lines, a decoding error or more than 1,000 matching lines exit with status 1 without printing a partial total.
+
+### Compare discounts across invoices
+
+Run `./build/discount-report --allow-sqlite-read=billing=PATH` on the same snapshot. The [report](bin/discount-report.kin) groups lines by invoice number, counts each line once regardless of quantity and sums its recorded discounts. `orderByDesc('cents')` puts the largest discounts first. Kin breaks ties by ascending invoice number, even though the fixture inserts `INV-003` before `INV-002`:
+
+```text
+INV-002: lines: 1, discount: 75 cents
+INV-003: lines: 2, discount: 75 cents
+INV-001: lines: 2, discount: 25 cents
+```
+
+An empty snapshot prints `No invoices.` The limit of 100 applies to invoices, not lines. A 101st invoice or an overflowing sum stops the report before it prints any rows.
 
 ## Renumber a draft in SQLite
 

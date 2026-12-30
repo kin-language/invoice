@@ -29,6 +29,8 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         connection.executescript('''
             INSERT INTO invoice_lines VALUES
                 ('INV-001', 'Pen', 245, 2, 25),
+                ('INV-003', 'Folder', 450, 1, 50),
+                ('INV-003', 'Clip', 100, 1, 25),
                 ('INV-002', 'Notebook', 3500, 1, 75),
                 ('INV-001', 'Eraser', 120, 1, 0);
         ''')
@@ -39,8 +41,16 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
     command = ['./build/import-sqlite']
     result = subprocess.run(command + [grant], capture_output=True, check=True)
     assert result.stdout == b'Recorded line discounts: 25 cents\nImported total: 585 cents\n' and not result.stderr
+    report = ['./build/discount-report', grant]
+    grouped = subprocess.run(report, capture_output=True, check=True)
+    assert grouped.stdout == (
+        b'INV-002: lines: 1, discount: 75 cents\n'
+        b'INV-003: lines: 2, discount: 75 cents\n'
+        b'INV-001: lines: 2, discount: 25 cents\n'
+    ) and not grouped.stderr
     assert db.read_bytes() == before
     print(result.stdout.decode(), end='')
+    print(grouped.stdout.decode(), end='')
 
     denied = subprocess.run(command, capture_output=True)
     assert denied.returncode == 2 and not denied.stdout
@@ -54,6 +64,9 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         overflow = subprocess.run(command + [grant], capture_output=True)
         assert overflow.returncode == 1 and not overflow.stdout
         assert overflow.stderr == b'Line discount total overflowed.\n'
+        failed = subprocess.run(report, capture_output=True)
+        assert failed.returncode == 1 and not failed.stdout
+        assert failed.stderr == b'Invoice discount total overflowed.\n'
 
         connection.execute("UPDATE invoice_lines SET discount_cents = 0 WHERE invoice_number = 'INV-001'")
         connection.execute("UPDATE invoice_lines SET unit_cents = 'invalid' WHERE name = 'Eraser'")
@@ -65,3 +78,15 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         empty = subprocess.run(command + [grant], capture_output=True)
         assert empty.returncode == 1 and not empty.stdout
         assert empty.stderr == b'No lines for INV-001.\n'
+
+        connection.execute('DELETE FROM invoice_lines')
+        assert subprocess.check_output(report) == b'No invoices.\n'
+        insert = "INSERT INTO invoice_lines VALUES (?, 'Pen', 245, 1, 0)"
+        connection.executemany(insert, [(f'INV-{n:03}',) for n in range(100)])
+        connection.execute(insert, ('INV-000',))
+        rows = subprocess.check_output(report).splitlines()
+        assert len(rows) == 100 and rows[0] == b'INV-000: lines: 2, discount: 0 cents'
+        connection.execute(insert, ('INV-100',))
+        excess = subprocess.run(report, capture_output=True)
+        assert excess.returncode == 1 and not excess.stdout
+        assert excess.stderr == b'More than 100 invoices.\n'

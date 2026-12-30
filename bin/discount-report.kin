@@ -1,0 +1,40 @@
+use Kin\Cli\ExitStatus;
+use Kin\Database\Query;
+use Kin\Database\Sqlite;
+use Kin\Database\SqliteFailure;
+use Kin\IO\Stderr;
+
+#[Row] #[Record] final class InvoiceDiscounts
+{
+    public String $number;
+    public Int $lines;
+    public ?Int $cents;
+}
+
+#[Effects(Effect::SqliteRead, Effect::Stdout, Effect::Stderr)]
+($invoices, $error) = match (Sqlite::all<InvoiceDiscounts>(
+    'billing',
+    Query::table('invoice_lines')
+        ->groupBy(number: 'invoice_number')
+        ->select(lines: Query::count(), cents: Query::sum('discount_cents'))
+        ->orderByDesc('cents'),
+    maxRows: 100,
+)) {
+    Ok($rows) => ($rows, ''),
+    Err(SqliteFailure::TooManyRows) => ([], "More than 100 invoices.\n"),
+    Err(SqliteFailure::Overflow) => ([], "Invoice discount total overflowed.\n"),
+    Err($failure) => ([], "Could not read invoice discounts.\n"),
+};
+if (!$error->isEmpty()) {
+    Stderr::write($error);
+    return ExitStatus::Failure;
+}
+if ($invoices->isEmpty()) { echo "No invoices.\n"; }
+foreach ($invoices as $invoice) {
+    $discount = match ($invoice->cents) {
+        null => 'unknown',
+        Int $cents => "{$cents} cents",
+    };
+    echo "{$invoice->number}: lines: {$invoice->lines}, discount: {$discount}\n";
+}
+return ExitStatus::Success;
