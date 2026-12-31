@@ -12,6 +12,7 @@ use App\Billing\PaymentReconciliation;
 use App\Billing\PaymentReviewRule;
 use App\Billing\PaymentStatus;
 use App\Billing\PendingPayment;
+use App\Billing\Settlement;
 use App\Billing\SplitRequest;
 use Kin\Binary\BinaryFailure;
 use Kin\Http\Query;
@@ -189,6 +190,20 @@ if ($result != null) {
         None => " (unchanged)\n",
     };
 }
+
+echo "\nINV-007 settlements by week\n";
+$export = '['
+    . '{"settled_on":"2024-03-04","amount_cents":965,"method":"card"},'
+    . '{"settled_on":"2024-03-03","amount_cents":965,"method":"transfer"},'
+    . '{"settled_on":"2024-03-01","amount_cents":966,"method":"card"},'
+    . '{"settled_on":"2024-02-29","amount_cents":966,"method":"transfer"}]';
+echo match (Json::decode<List<Settlement>>($export)) {
+    Ok($paymentsByDate) => match (Settlement::weeklyReport($paymentsByDate)) {
+        Ok($weekly) => $weekly,
+        Err($failure) => "Invalid settlement date.\n",
+    },
+    Err($failure) => "Invalid settlement export.\n",
+};
 
 echo "\nOther scenarios\n";
 echo row('Regular', $order->total());

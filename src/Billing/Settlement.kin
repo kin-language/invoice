@@ -1,0 +1,28 @@
+namespace App\Billing;
+
+use Kin\Time\Date;
+use Kin\Time\TimeFailure;
+
+#[Json]
+#[AllowExtraFields]
+#[Record]
+final class Settlement
+{
+    #[JsonName('settled_on')] public String $settledOn;
+    #[JsonName('amount_cents')] public Int $amountCents;
+
+    public static function weeklyReport(List<Settlement> $payments): Result<String, TimeFailure>
+    {
+        MutableMap<String, Int> $weeks = [];
+        foreach ($payments->sortBy(fn ($payment) => $payment->settledOn) as $entry) {
+            $date = Date::parse($entry->settledOn)?;
+            $monday = $date->startOfWeek()->toIso();
+            $weeks[$monday] = ($weeks[$monday] ?? 0) + $entry->amountCents;
+        }
+        $report = '';
+        foreach ($weeks as $week => $cents) {
+            $report = $report . row("Week of {$week}", $cents);
+        }
+        return Ok($report);
+    }
+}

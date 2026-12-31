@@ -524,4 +524,8 @@ The [payment label reader](src/Billing/reconciliation.kin) decodes unpadded Base
 
 Run `kin bindings bin/invoice.kin` to see the `review` group that Kin supplies to `paymentsFor` through `#[Tag('review')] List<PaymentReviewRule> $rules`. [PendingPayment](src/Billing/PendingPayment.kin) flags the pending `INV-007` entry and [AmbiguousReference](src/Billing/AmbiguousReference.kin) flags the 1,200-cent batch naming two invoices. The rules run in declaration order and only report issues. Replacing the provider's list with `[]` silences both notices and leaves `INV-007` settled at 3,862 cents. Removing the provider entirely is a compile error.
 
+The [weekly settlement report](src/Billing/Settlement.kin) reads a newest-first processor export for the four credited payments. `#[JsonName]` maps `settled_on` and `amount_cents` to Kin fields. Only `Settlement` opts into `#[AllowExtraFields]` to skip processor metadata such as `method`; invoice imports stay strict.
+
+The report sorts the ISO dates and groups them by Monday with `startOfWeek()`. February 29, March 1 and Sunday March 3 contribute 2,897 cents to the week of February 26. Monday March 4 starts a new week with 965 cents. Together they account for all 3,862 cents.
+
 `Regex->split()` reads stored statuses separated by commas or semicolons. In `unpaid,;SETTLED;settled`, the second field is missing and the third fails the case-sensitive status check.

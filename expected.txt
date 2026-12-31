@@ -58,6 +58,10 @@ Invalid stored status: SETTLED
 Stored status: settled
 Status history: 1 -> 2 (settled)
 
+INV-007 settlements by week
+Week of 2024-02-26: 2897 cents
+Week of 2024-03-04: 965 cents
+
 Other scenarios
 Regular: 4387 cents
 Line cap: 490 cents
