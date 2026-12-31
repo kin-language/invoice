@@ -96,6 +96,8 @@ printf '%s' "$billing&$pens" | ./build/checkout --allow-stdin > build/checkout.t
 printf 'Checkout total: 490 cents\n' | cmp - build/checkout.txt
 printf '%s' "$billing&$book&$pens&shipping%5Bcity%5D=Zug&shipping%5BpostalCode%5D=6300" | ./build/checkout --allow-stdin > build/checkout.txt
 printf 'Checkout total: 2139 cents\n' | cmp - build/checkout.txt
+printf '%s' "$billing&$pens&items[1][sku]=+pEn+&items[1][quantity]=3" | ./build/checkout --allow-stdin > build/checkout.txt
+printf 'Checkout total: 1225 cents\n' | cmp - build/checkout.txt
 reject_checkout() {
     status=0
     printf '%s' "$1" | ./build/checkout --allow-stdin > build/checkout.txt 2> build/checkout.err || status=$?
@@ -105,6 +107,8 @@ reject_checkout() {
 }
 reject_checkout "$billing" '"items":"too_few_items"'
 reject_checkout "$billing&$book" '"items":"sparse_list"'
+reject_checkout "$billing&items[0][sku]=++&items[0][quantity]=1" '"items[0][sku]":"empty_value"'
+reject_checkout "$billing&$pens&items[0][sku]=pen" '"items[0][sku]":"duplicate"'
 reject_checkout "$billing&$pens&items[1][sku]=BOOK" '"items[1][quantity]":"missing"'
 reject_checkout "$billing&$pens&items[0][unitCents]=1" 'Invalid checkout fields.'
 reject_checkout "$billing&$pens&items[1][sku]=UNKNOWN&items[1][quantity]=1" 'items[1][sku]'

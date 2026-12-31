@@ -333,12 +333,14 @@ The [checkout example](bin/checkout.kin) reads a URL-encoded form of up to 4,096
 ```sh
 kin build bin/checkout.kin
 billing='billing[city]=Bern&billing[postalCode]=3011'
-items='items[0][sku]=PEN&items[0][quantity]=2&items[1][sku]=BOOK&items[1][quantity]=1'
+items='items[0][sku]=+pEn+&items[0][quantity]=2&items[1][sku]=BOOK&items[1][quantity]=1'
 printf '%s' "$billing&$items" | ./build/checkout --allow-stdin
 printf '%s' "$billing&$items&shipping[city]=Zug&shipping[postalCode]=6300" | ./build/checkout --allow-stdin
 ```
 
 Two pens at 245 cents each and one notebook at 1,299 cents total 1,789 cents for pickup. Delivery adds 350 cents, bringing the total to 2,139 cents. Billing is required in both cases.
+
+Only SKUs use `#[TrimAscii]` and `#[UpperAscii]`. The form decodes `+` as a space, so `+pEn+` becomes `PEN` before the catalog lookup. A spaces-only SKU fails with `empty_value`. Separate rows can order the same product, but repeating `items[0][sku]` in one row is an error.
 
 `#[Count(min: 1, max: 6)]` reserves 12 fields for `List<LineInput>` and leaves four for the two addresses. Number rows consecutively from zero. Fields can arrive in any order. A gap reports `sparse_list` on `items`; an invalid quantity points to its row, such as `items[1][quantity]`.
 
