@@ -7,6 +7,9 @@ use Kin\Html\FormAction;
 use Kin\Html\Html;
 use Kin\Html\HtmlDocument;
 use Kin\Html\HtmlFailure;
+use Kin\Http\FieldCode;
+use Kin\Http\Fields;
+use Kin\Http\FormFeedback;
 use Kin\Http\HttpFailure;
 use Kin\Http\InputFailure;
 use Kin\Http\LocalUrl;
@@ -37,6 +40,7 @@ enum Action {
 #[Json] #[Record] final class Notice
 {
     public String $message;
+    #[DefaultValue(null)] public ?FormFeedback $feedback;
 }
 
 #[Json] #[Record]
@@ -201,22 +205,36 @@ function respond(Request $request, RouteMatch<Action> $hit, Int $defaultPayers):
 function defaultForm(Request $request, Session<SplitDefaults> $session, SplitDefaults $defaults): Result<HtmlDocument, HtmlFailure>
 {
     $action = FormAction::sameOrigin($request, $request->url->withoutQuery())?;
+    $input = "{$defaults->payers}";
+    $error = '';
+    $feedback = $defaults->notice?->feedback;
+    if ($feedback != null && $feedback->form == 'split.defaults') {
+        $input = $feedback->old('payers') ?? '';
+        $error = match ($feedback->error('payers')) {
+            Some(FieldCode::Duplicate) => 'Enter only one payer count.',
+            Some(FieldCode::InvalidInteger) => 'Use digits only, without leading zeros.',
+            Some($code) => 'Enter a number from 1 to 999999999.',
+            None => '',
+        };
+    }
     $content = Html::view('invoices.defaults', calculator: splitLink('/split')?, defaults: $request->url,
-        action: $action, csrf: $session->csrf(), payers: "{$defaults->payers}", notice: $defaults->notice?->message ?? '')?;
+        action: $action, csrf: $session->csrf(), payers: "{$defaults->payers}", notice: $defaults->notice?->message ?? '',
+        input: $input, error: $error)?;
     return layout(title: 'Default payer count', description: 'Set the default number of payers for new splits in this session.', content: $content);
 }
 
 #[Pure]
-function submittedPayers(Request $request): ?Int
+function saveDefault(Fields $fields, SplitDefaults $defaults, Response $redirect): Result<SessionReply<SplitDefaults>, HttpFailure>
 {
-    $fields = match ($request->form()) { Ok($form) => $form->fields(), Err($failure) => [] };
-    if ($fields->count() != 1) { return null; }
-    return match ($fields[0]) {
-        Some($field) => match ($field->name == 'payers') {
-            true => wholeNumber($field->value ?? ''),
-            false => null,
+    foreach ($fields->source->fields() as $field) {
+        if ($field->name != 'payers') { return Ok(SessionReply::Keep(Response::empty(400)?)); }
+    }
+    return match ($fields->integer('payers', 1, 999999999)) {
+        Ok($payers) => Ok(SessionReply::Save($redirect, new SplitDefaults($payers, notice: new Notice('Default saved.')))),
+        Err($error) => match (FormFeedback::fromFields('split.defaults', $fields, [$error], remember: ['payers'])) {
+            Ok($feedback) => Ok(SessionReply::Save($redirect, $defaults->with(notice: new Notice('', $feedback)))),
+            Err($failure) => Ok(SessionReply::Keep(Response::empty(500)?)),
         },
-        None => null,
     };
 }
 
@@ -232,12 +250,10 @@ function sessionReply(Request $request, RouteMatch<Action> $hit, SplitDefaults $
         };
     }
     if ($hit->action == Action::SubmitDefault) {
-        $payers = submittedPayers($request);
-        if ($payers == null || $payers == 0) {
-            return Ok(SessionReply::Keep(Response::text('Enter 1 to 9 digits without leading zeros.', status: 400)?));
-        }
-        $redirect = Response::redirect($request, $request->url->withoutQuery())?;
-        return Ok(SessionReply::Save($redirect, new SplitDefaults($payers, notice: new Notice('Default saved.'))));
+        return match ($request->form()) {
+            Ok($form) => saveDefault(new Fields($form), $defaults, Response::redirect($request, $request->url->withoutQuery())?),
+            Err($failure) => Ok(SessionReply::Keep(Response::empty(400)?)),
+        };
     }
     if ($hit->action == Action::Defaults) {
         return Ok(SessionReply::Keep(Response::json(new PayerCount($defaults->payers))?));
