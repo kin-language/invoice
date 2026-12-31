@@ -93,6 +93,10 @@ with tempfile.TemporaryDirectory(dir='/dev/shm') as directory:
         # Invalid requests must fail before a database read, even if the table is unavailable.
         db.execute('DROP TABLE invoice_samples')
         get(forward, 500)
+        get(back, 500)
+        # Both tokens are valid in their own direction. Together they must fail before a read.
+        get(forward + '&' + back.split('?', 1)[1], 400)
+        get(back + '&' + forward.split('?', 1)[1], 400)
         token = forward.split('=', 1)[1]
         edited = token.replace('.MTppOjA.', '.MTppOjE.')
         assert edited != token

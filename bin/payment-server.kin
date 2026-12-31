@@ -6,6 +6,7 @@ use App\Billing\PaymentReport;
 use App\Billing\PaymentState;
 use App\Billing\Receipt;
 use App\Billing\SamplePage;
+use App\Billing\SampleQuery;
 use Kin\Cli\ExitStatus;
 use Kin\Database\CursorToken;
 use Kin\Database\CursorTokenFailure;
@@ -27,18 +28,6 @@ use Kin\Http\Server;
 enum Action { case Health; case Payment; case Report; case Samples; }
 
 #[Pure]
-function cursorField(HttpQuery $query, String $name): Result<?Int, CursorTokenFailure>
-{
-    return match ($query->single($name)) {
-        Err($error) => Err(CursorTokenFailure::Invalid),
-        Ok($item) => match ($item) {
-            None => Ok(null),
-            Some($field) => Ok(CursorToken::decodeId($field->value ?? '')?),
-        },
-    };
-}
-
-#[Pure]
 function sampleLink(String $name, Int $id): Result<String, CursorTokenFailure>
 {
     $token = CursorToken::encode($id)?;
@@ -49,9 +38,9 @@ function sampleLink(String $name, Int $id): Result<String, CursorTokenFailure>
 }
 
 #[Pure]
-function samplePage(List<InvoiceSample> $items, ?Int $more, ?Int $before, ?Int $after): Result<SamplePage, CursorTokenFailure>
+function samplePage(List<InvoiceSample> $items, ?Int $more, Bool $backward, Bool $first): Result<SamplePage, CursorTokenFailure>
 {
-    ($previous, $next) = SamplePage::positions($items, $more, backward: $before != null, first: $before == null && $after == null);
+    ($previous, $next) = SamplePage::positions($items, $more, backward: $backward, first: $first);
     MutableList<String> $links = [];
     if ($previous != null) { $links[] = sampleLink('before', $previous)?; }
     if ($next != null) { $links[] = sampleLink('after', $next)?; }
@@ -63,20 +52,20 @@ function respond(Request $request, RouteMatch<Action> $hit, SqliteReader $db): R
 {
     if ($hit->action == Action::Health) { return Response::empty(); }
     if ($hit->action == Action::Samples) {
-        ?HttpQuery $query = match ($request->query()) { Ok($q) => $q, Err($error) => null };
+        $query = SampleQuery::fromRequest($request);
         if ($query == null) { return Response::empty(400); }
-        ($before, $badBefore) = match (cursorField($query, 'before')) {
-            Ok($id) => ($id, false), Err($error) => (null, true),
-        };
-        ($after, $badAfter) = match (cursorField($query, 'after')) {
-            Ok($id) => ($id, false), Err($error) => (null, true),
-        };
-        if ($badBefore || $badAfter || ($before != null && $after != null)) { return Response::empty(400); }
+        $backward = $query->backward();
+        $token = $query->token();
+        ?Int $anchor = null;
+        if ($token != null) {
+            $anchor = match (CursorToken::decodeId($token)) { Ok($id) => $id, Err($error) => null };
+            if ($anchor == null) { return Response::empty(400); }
+        }
         // The cursor only sets the position. Always check publication independently.
-        ($items, $more, $status) = match ($before != null) {
+        ($items, $more, $status) = match ($backward) {
             true => match ($db->livePage<InvoiceSample>(
                 Query::table('invoice_samples')->where('published', 1)->orderBy('id'),
-                size: 2, before: $before,
+                size: 2, before: $anchor,
             )) {
                 Ok($page) => ($page->items, $page->previous, 200),
                 Err(RequestReadFailure::Busy) => ([], null, 503),
@@ -84,7 +73,7 @@ function respond(Request $request, RouteMatch<Action> $hit, SqliteReader $db): R
             },
             false => match ($db->livePage<InvoiceSample>(
                 Query::table('invoice_samples')->where('published', 1)->orderBy('id'),
-                size: 2, after: $after,
+                size: 2, after: $anchor,
             )) {
                 Ok($page) => ($page->items, $page->next, 200),
                 Err(RequestReadFailure::Busy) => ([], null, 503),
@@ -92,7 +81,7 @@ function respond(Request $request, RouteMatch<Action> $hit, SqliteReader $db): R
             },
         };
         if ($status != 200) { return Response::empty($status); }
-        return match (samplePage($items, $more, $before, $after)) {
+        return match (samplePage($items, $more, backward: $backward, first: $anchor == null)) {
             Ok($body) => Response::json($body), Err($error) => Response::empty(500),
         };
     }

@@ -1,0 +1,36 @@
+namespace App\Billing;
+
+use Kin\Http\Fields;
+use Kin\Http\Request;
+
+#[Input]
+#[AtMostOne('before', 'after', group: 'pagination')]
+#[Record] final class SampleQuery
+{
+    #[MaxCodePoints(1447)] public Option<String> $before;
+    #[MaxCodePoints(1447)] public Option<String> $after;
+
+    public static function fromRequest(Request $request): ?SampleQuery
+    {
+        return match ($request->query()) {
+            Ok($query) => match ((new Fields($query))->validate<SampleQuery>()) {
+                Ok($page) => $page,
+                Err($errors) => null,
+            },
+            Err($error) => null,
+        };
+    }
+
+    public function backward(): Bool
+    {
+        return match ($this->before) { Some($token) => true, None => false };
+    }
+
+    public function token(): ?String
+    {
+        return match ($this->before) {
+            Some($previous) => $previous,
+            None => match ($this->after) { Some($next) => $next, None => null },
+        };
+    }
+}

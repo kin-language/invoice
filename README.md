@@ -534,6 +534,8 @@ Both HTTP database grants must match the database name, scheme, address and port
 
 Follow an `after` link for the next page or a `before` link for the previous one. An empty page has no links. Repeated, mixed, bare, empty, malformed, oversized or wrong-type cursor fields return HTTP 400.
 
+Both sample servers validate the query with [SampleQuery](src/Billing/SampleQuery.kin). `#[AtMostOne('before', 'after', group: 'pagination')]` allows neither cursor on the first page and rejects both together before decoding a token, verifying a signature or reading SQLite. Each server still checks the selected token separately.
+
 **Cursor tokens are unsigned and readable.** `MTppOjA` represents public sample ID zero. Anyone can change the position. Both queries require `published = 1` on every request, even for a previously issued link. Neither query reads invoices or receipts. Keep sample IDs and published titles suitable for public display.
 
 ### Verify signed sample links over HTTPS

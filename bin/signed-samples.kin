@@ -2,6 +2,7 @@ use App\Billing\CachePolicy;
 use App\Billing\InvoiceSample;
 use App\Billing\NoStore;
 use App\Billing\SamplePage;
+use App\Billing\SampleQuery;
 use Kin\Cli\ExitStatus;
 use Kin\Database\CursorRoute;
 use Kin\Database\Direction;
@@ -12,7 +13,6 @@ use Kin\Database\SignedCursorFailure;
 use Kin\Database\SqliteReader;
 use Kin\Http\HttpFailure;
 use Kin\Http\Method;
-use Kin\Http\QueryFailure;
 use Kin\Http\Request;
 use Kin\Http\Response;
 use Kin\Http\Route;
@@ -20,29 +20,19 @@ use Kin\Http\RouteMatch;
 use Kin\Http\Router;
 use Kin\Http\Server;
 
-#[Pure]
-function fields(Request $request): Result<(?String, ?String), QueryFailure>
-{
-    $query = $request->query()?;
-    $after = $query->single('after')?;
-    $before = $query->single('before')?;
-    return Ok((
-        match ($after) { None => null, Some($field) => $field->value ?? '' },
-        match ($before) { None => null, Some($field) => $field->value ?? '' },
-    ));
-}
-
 #[Effects(Effect::HttpCursorSign, Effect::HttpCursorVerify, Effect::SqliteLiveRead)]
 function samples(Request $request, RouteMatch<Int> $hit, SignedCursor $cursors, SqliteReader $db): Result<Response, HttpFailure>
 {
-    ($after, $before) = match (fields($request)) { Ok($pair) => $pair, Err($error) => ('', '') };
-    if ($after != null && $before != null) { return Response::empty(400); }
+    $query = SampleQuery::fromRequest($request);
+    if ($query == null) { return Response::empty(400); }
+    $backward = $query->backward();
+    $incoming = $query->token();
     $published = $hit->action;
     $scope = ["published={$published}"];
     ?Int $anchor = null;
-    if ($after != null || $before != null) {
-        $direction = match ($before == null) { true => Direction::After, false => Direction::Before };
-        ($anchorId, $status) = match ($cursors->verifyId($after ?? ($before ?? ''),
+    if ($incoming != null) {
+        $direction = match ($backward) { true => Direction::Before, false => Direction::After };
+        ($anchorId, $status) = match ($cursors->verifyId($incoming,
             direction: $direction, purpose: 'samples.id.asc.v1', scope: $scope)) {
             Ok($id) => ($id, 200),
             Err(SignedCursorFailure::InvalidScope) => (0, 500),
@@ -53,7 +43,7 @@ function samples(Request $request, RouteMatch<Int> $hit, SignedCursor $cursors, 
     }
 
     // The route sets the publication filter. A valid cursor only supplies a position.
-    ($items, $more, $readStatus) = match ($before != null) {
+    ($items, $more, $readStatus) = match ($backward) {
         true => match ($db->livePage<InvoiceSample>(
             Query::table('invoice_samples')->where('published', $published)->orderBy('id'),
             size: 2, before: $anchor,
@@ -72,7 +62,7 @@ function samples(Request $request, RouteMatch<Int> $hit, SignedCursor $cursors, 
         },
     };
     if ($readStatus != 200) { return Response::empty($readStatus); }
-    ($previous, $next) = SamplePage::positions($items, $more, backward: $before != null, first: $anchor == null);
+    ($previous, $next) = SamplePage::positions($items, $more, backward: $backward, first: $anchor == null);
     MutableList<String> $links = [];
     if ($previous != null) {
         $prev = match ($cursors->sign($previous, direction: Direction::Before, purpose: 'samples.id.asc.v1', scope: $scope)) {

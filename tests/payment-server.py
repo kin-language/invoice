@@ -59,8 +59,11 @@ with tempfile.TemporaryDirectory(dir='build') as directory, connect(create_payme
             db.execute('UPDATE invoice_samples SET published = 0 WHERE id = 2')
             check('/samples?after=MTppOjA', 200,
                   b'{"titles":["Clips","Ink"],"links":["/samples?before=MTppOjM"]}')
+            db.execute('DROP TABLE invoice_samples')
+            check('/samples?after=MTppOjA', 500)
             for query in ('before', 'after=', 'after=!', 'before=MTpuOjI6NQ', 'after=MTppOjA=',
-                          'before=MTppOjI&after=MTppOjA', 'after=MTppOjA&after=MTppOjA',
+                          'before=MTppOjI&after=MTppOjA', 'after=MTppOjA&before=MTppOjI',
+                          'after=MTppOjA&after=MTppOjA',
                           'before=MTppOjI&before=MTppOjQ', 'after=' + 'A' * 1401):
                 check('/samples?' + query, 400)
             check('/invoices/INV-002/status', 404)
