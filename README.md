@@ -118,7 +118,7 @@ Fetch again after the first save, rotation, logout, expiry or restart. The helpe
 
 With a certificate your browser trusts, open [Split an invoice](https://127.0.0.1:8443/split). The demo splits 3,862 cents four ways: two people pay 966 cents and two pay 965. Change the total or payer count and select **Calculate split**. Use up to nine digits per field without leading zeros. Zero cents is valid, but you need at least one payer.
 
-The [GET form](resources/views/invoices/split.kin.html) puts both fields in the URL. It never saves an invoice or moves money. `formQuery()` reads the submitted values, `single()` rejects duplicates and `planSplit()` uses the same whole-cent calculation as the CLI.
+The [GET form](resources/views/invoices/split.kin.html) puts both fields in the URL. It never saves an invoice or moves money. `SplitQuery` validates both fields as `Option<Int>` using `$fields->validate<SplitQuery>()`. Omit `cents` to use 3,862 or `payers` to use the session default. `/split?cents=0` splits zero cents. `/split?cents=` returns 400 because neither field uses `#[EmptyAsMissing]`. Bare and duplicate keys also return 400. `planSplit()` uses the same whole-cent calculation as the CLI.
 
 ### Show the split in words
 

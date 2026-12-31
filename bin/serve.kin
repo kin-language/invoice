@@ -15,6 +15,7 @@ use Kin\Http\HttpFailure;
 use Kin\Http\InputFailure;
 use Kin\Http\LocalUrl;
 use Kin\Http\Method;
+use Kin\Http\Query;
 use Kin\Http\QueryFailure;
 use Kin\Http\Request;
 use Kin\Http\Response;
@@ -41,6 +42,12 @@ enum Action {
 #[Input(strict: true)] #[Record] final class PayerForm
 {
     #[Range(min: 1, max: 999999999)] public Int $payers;
+}
+
+#[Input] #[Record] final class SplitQuery
+{
+    #[Range(min: 0, max: 999999999)] public Option<Int> $cents;
+    #[Range(min: 0, max: 999999999)] public Option<Int> $payers;
 }
 
 #[Json] #[Record] final class Notice
@@ -98,25 +105,14 @@ function invoiceView(Invoice $invoice): Result<HtmlDocument, HtmlFailure>
 }
 
 #[Pure]
-function splitFields(Request $request, Int $defaultPayers): Result<(String, String), QueryFailure>
+function invalidSplitFields(Query $fields, Int $defaultPayers): Result<(String, String), QueryFailure>
 {
-    $fields = $request->formQuery()?;
     $cents = $fields->single('cents')?;
     $payers = $fields->single('payers')?;
     return Ok((
         match ($cents) { Some($field) => $field->value ?? '', None => '3862' },
         match ($payers) { Some($field) => $field->value ?? '', None => "{$defaultPayers}" }
     ));
-}
-
-#[Pure]
-function wholeNumber(String $text): ?Int
-{
-    if ($text->byteLength() > 9) { return null; }
-    return match (Json::decode<Int>($text)) {
-        Ok($value) => match ($value >= 0 && "{$value}" == $text) { true => $value, false => null },
-        Err($failure) => null,
-    };
 }
 
 #[Pure]
@@ -147,13 +143,8 @@ function shares(Int $count, Int $cents, Bool $words): String
 }
 
 #[Pure]
-function splitSummary(String $cents, String $payers, Bool $words): (Int, String)
+function splitSummary(Int $amount, Int $count, Bool $words): (Int, String)
 {
-    $amount = wholeNumber($cents);
-    $count = wholeNumber($payers);
-    if ($amount == null || $count == null) {
-        return (400, 'Use up to 9 digits per field, with no signs, spaces or leading zeros.');
-    }
     $separator = match ($words) { true => ' ', false => ' + ' };
     return match (planSplit(SplitRequest::create(cents: $amount, payers: $count))) {
         Ok(SplitPlan::Equal($n, $share)) => (200, shares($n, $share, $words)),
@@ -164,15 +155,36 @@ function splitSummary(String $cents, String $payers, Bool $words): (Int, String)
 }
 
 #[Pure]
-function splitResponse(Request $request, (String, String) $fields): Result<Response, HttpFailure>
+function splitResponse(Request $request, (String, String) $fields, (Int, String) $summary): Result<Response, HttpFailure>
 {
     readonly ($cents, $payers) = $fields;
-    $style = $request->cookie('invoice_split_style') ?? 'compact';
-    readonly ($status, $result) = splitSummary($cents, $payers, words: $style == 'words');
+    readonly ($status, $result) = $summary;
     return match (splitView($request, $cents, $payers, $result)) {
         Ok($page) => Response::html($page, status: $status),
         Err($failure) => Response::empty(500),
     };
+}
+
+#[Pure]
+function splitCalculator(Request $request, Query $query, Int $defaultPayers): Result<Response, HttpFailure>
+{
+    ?SplitQuery $input = match ((new Fields($query))->validate<SplitQuery>()) {
+        Ok($values) => $values,
+        Err($errors) => null,
+    };
+    if ($input == null) {
+        // Redisplay the submitted spelling only when validation failed.
+        return match (invalidSplitFields($query, $defaultPayers)) {
+            Ok($raw) => splitResponse($request, $raw,
+                (400, 'Use up to 9 digits per field, with no signs, spaces or leading zeros.')),
+            Err(QueryFailure::Duplicate) => Response::text('Use each field only once.', status: 400),
+            Err($failure) => Response::text('Invalid query.', status: 400),
+        };
+    }
+    $cents = $input->cents ?? 3862;
+    $payers = $input->payers ?? $defaultPayers;
+    $style = $request->cookie('invoice_split_style') ?? 'compact';
+    return splitResponse($request, ("{$cents}", "{$payers}"), splitSummary($cents, $payers, words: $style == 'words'));
 }
 
 #[Pure]
@@ -187,10 +199,9 @@ function respond(Request $request, RouteMatch<Action> $hit, Int $defaultPayers):
         return $response->withoutCookie('invoice_split_style');
     }
     if ($hit->action == Action::Split) {
-        return match (splitFields($request, $defaultPayers)) {
-            Ok($fields) => splitResponse($request, $fields),
-            Err(QueryFailure::Duplicate) => Response::text('Use each field only once.', status: 400),
+        return match ($request->formQuery()) {
             Err($failure) => Response::text('Invalid query.', status: 400),
+            Ok($query) => splitCalculator($request, $query, $defaultPayers),
         };
     }
     return match ($request->json<Invoice>()) {
