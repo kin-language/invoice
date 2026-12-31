@@ -2,7 +2,7 @@
     <a href="{{ calculator }}">Calculator</a> ·
     <a href="{{ defaults }}" aria-current="page"><strong>Payer defaults</strong></a>
 </nav>
-<p>New splits use {{ payers }} by default.</p>
+<p><strong>{{ notice }}</strong> New splits use {{ payers }} by default.</p>
 <form method="post" action="{{ action }}">
     {{ csrf }}
     <p><label>Number of payers<br><input type="text" name="payers" value="{{ payers }}"></label></p>

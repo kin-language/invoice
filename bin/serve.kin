@@ -29,11 +29,21 @@ enum Action {
     case DefaultForm; case SubmitDefault;
 }
 
-#[Json]
-#[Record]
+#[Json] #[Record] final class PayerCount
+{
+    public Int $payers;
+}
+
+#[Json] #[Record] final class Notice
+{
+    public String $message;
+}
+
+#[Json] #[Record]
 final class SplitDefaults
 {
     public Int $payers;
+    #[Flash] #[DefaultValue(null)] public ?Notice $notice;
 }
 
 #[Pure]
@@ -188,11 +198,11 @@ function respond(Request $request, RouteMatch<Action> $hit, Int $defaultPayers):
 }
 
 #[Pure]
-function defaultForm(Request $request, Session<SplitDefaults> $session, Int $payers): Result<HtmlDocument, HtmlFailure>
+function defaultForm(Request $request, Session<SplitDefaults> $session, SplitDefaults $defaults): Result<HtmlDocument, HtmlFailure>
 {
     $action = FormAction::sameOrigin($request, $request->url->withoutQuery())?;
     $content = Html::view('invoices.defaults', calculator: splitLink('/split')?, defaults: $request->url,
-        action: $action, csrf: $session->csrf(), payers: "{$payers}")?;
+        action: $action, csrf: $session->csrf(), payers: "{$defaults->payers}", notice: $defaults->notice?->message ?? '')?;
     return layout(title: 'Default payer count', description: 'Set the default number of payers for new splits in this session.', content: $content);
 }
 
@@ -216,8 +226,8 @@ function sessionReply(Request $request, RouteMatch<Action> $hit, SplitDefaults $
 {
     $defaults = $session->value() ?? $fallback;
     if ($hit->action == Action::DefaultForm) {
-        return match (defaultForm($request, $session, $defaults->payers)) {
-            Ok($page) => Ok(SessionReply::Keep(Response::html($page)?)),
+        return match (defaultForm($request, $session, $defaults)) {
+            Ok($page) => Ok(SessionReply::ConsumeFlash(Response::html($page)?)),
             Err($failure) => Ok(SessionReply::Keep(Response::empty(500)?)),
         };
     }
@@ -227,15 +237,15 @@ function sessionReply(Request $request, RouteMatch<Action> $hit, SplitDefaults $
             return Ok(SessionReply::Keep(Response::text('Enter 1 to 9 digits without leading zeros.', status: 400)?));
         }
         $redirect = Response::redirect($request, $request->url->withoutQuery())?;
-        return Ok(SessionReply::Save($redirect, new SplitDefaults($payers)));
+        return Ok(SessionReply::Save($redirect, new SplitDefaults($payers, notice: new Notice('Default saved.'))));
     }
     if ($hit->action == Action::Defaults) {
-        return Ok(SessionReply::Keep(Response::json($defaults)?));
+        return Ok(SessionReply::Keep(Response::json(new PayerCount($defaults->payers))?));
     }
     if ($hit->action == Action::SaveDefaults) {
-        return match ($request->json<SplitDefaults>()) {
+        return match ($request->json<PayerCount>()) {
             Ok($next) => match ($next->payers >= 1 && $next->payers <= 999999999) {
-                true => Ok(SessionReply::Save(Response::json($next)?, $next)),
+                true => Ok(SessionReply::Save(Response::json($next)?, new SplitDefaults($next->payers))),
                 false => Ok(SessionReply::Keep(Response::empty(400)?)),
             },
             Err(InputFailure::UnsupportedMediaType) => Ok(SessionReply::Keep(Response::empty(415)?)),
@@ -243,7 +253,7 @@ function sessionReply(Request $request, RouteMatch<Action> $hit, SplitDefaults $
         };
     }
     if ($hit->action == Action::Rotate) {
-        return Ok(SessionReply::Rotate(Response::empty()?, $defaults));
+        return Ok(SessionReply::Rotate(Response::empty()?, new SplitDefaults($defaults->payers)));
     }
     if ($hit->action == Action::Destroy) {
         return Ok(SessionReply::Destroy(Response::empty()?));

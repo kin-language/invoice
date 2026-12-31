@@ -163,11 +163,13 @@ The router matches the path before the method and keeps session state on routing
 
 ### Remember a default payer count
 
-Select **Payer defaults** from the calculator. Both pages mark the current link in bold and with `aria-current="page"`. Enter `3` and select **Save default**. The browser follows a 303 redirect back to the form showing three payers. Select **Calculator** to start a new split with that count, or [split 465 cents](https://127.0.0.1:8443/split?cents=465) to see three shares of 155 cents.
+Select **Payer defaults** from the calculator. Both pages mark the current link in bold and with `aria-current="page"`. Enter `3` and select **Save default**. The browser follows a 303 redirect back to the form showing **Default saved.** Reload the page: the notice disappears and the count stays at three. Select **Calculator** to start a new split with that count, or [split 465 cents](https://127.0.0.1:8443/split?cents=465) to see three shares of 155 cents.
+
+The form saves a `#[Flash]` notice alongside the count. Only a successful `GET /defaults` returns `SessionReply::ConsumeFlash` to clear the notice. HEAD requests, CSRF token fetches and visits to the calculator leave it pending. The `/session` JSON endpoint uses a separate `PayerCount` record so clients cannot read or supply the notice.
 
 The [POST form](resources/views/invoices/defaults.kin.html) uses `{{ csrf }}` with `csrf: $session->csrf()`. Kin fills the hidden `_token` on GET, then checks and removes it before `$request->form()` on POST. Only one field, `payers`, may remain. Invalid counts return 400 without changing the saved count. Reload `/defaults` for a fresh form after a session change.
 
-`POST /session` accepts JSON with one integer `payers` from 1 to 999,999,999. The listener keeps only this count in memory. The `__Host-kin-invoice` cookie carries an opaque ID, separate from the display preference. Anonymous reads default to four without creating a session. A `payers` query field overrides the saved count for one calculation only.
+`POST /session` accepts JSON with one integer `payers` from 1 to 999,999,999. Saving through JSON or rotating the session ID discards any pending form notice. The `__Host-kin-invoice` cookie carries an opaque ID, separate from the display preference. Anonymous reads default to four without creating a session. A `payers` query field overrides the saved count for one calculation only.
 
 ```sh
 (
