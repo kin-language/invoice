@@ -15,9 +15,10 @@ Before the first offline build, run these commands individually from the **Kin c
 | `blood pkg fetch` | Pinned crypto packages and native archive | 0 |
 | `blood pkg add bsqlite --caps Clock,Fs,Random,Stdio --dry-run` | SQLite fixtures | 0 |
 | `blood pkg add http --dry-run` | HTTP and HTTPS listeners | 3 |
-| `blood pkg add tls.awslc --dry-run` | HTTPS listeners | 3 |
+| `blood pkg add tls.awslc --dry-run` | HTTPS listeners and optional Valkey cache | 3 |
+| `blood pkg add redis --caps Clock,Fs,Net,Random --dry-run` | Optional Valkey cache only | 3 |
 
-The last two dry runs cache the sources before reporting `authority approval required` (exit 3). Leave Kin's manifest unchanged. Kin grants the generated program the dependencies it needs. Return to the Invoice checkout to run `./test.sh` or build a listener.
+The last three dry runs cache the sources before reporting `authority approval required` (exit 3). Leave Kin's manifest unchanged. Kin grants the generated program the dependencies it needs. Return to the Invoice checkout to run `./test.sh` or build a listener.
 
 ## Cache public prices on loopback HTTP
 
@@ -34,6 +35,28 @@ python3 tests/prices.py
 ```
 
 Run `curl -i http://127.0.0.1:18492/prices` twice in another terminal. The first response shows `X-Cache: miss`. A second request within two seconds shows `hit` without extending the expiry. Restarting the listener clears the cache. If storing the fresh list fails, the listener still returns the prices with `X-Cache: uncached`.
+
+### Share public prices across listeners with Valkey (optional)
+
+Keep using `bin/prices.kin` for a local cache. The separate [shared listener](bin/prices-shared.kin) uses the [same public catalog](src/Billing/PublicPrices.kin) and two-second expiry on port 18493. Only this version needs Valkey. If Valkey is unavailable, the handler rebuilds the public list and returns `uncached` on a failed write. It never switches to a local store.
+
+After caching the optional packages, inspect and build the example without connecting to a store:
+
+```sh
+kin permissions bin/prices-shared.kin
+kin build bin/prices-shared.kin
+```
+
+These are the four grants for the illustrative configuration. **Do not send credentials to the example host.** Before running, replace the DNS name and cache namespace in the source and grants with your own, then rebuild. Supply `INVOICE_CACHE_PASSWORD` through the host's secret manager. The grant contains only the variable name.
+
+```text
+--allow-http-listen=127.0.0.1:18493
+--allow-http-cache-read=invoice_demo_prices@http://127.0.0.1:18493
+--allow-http-cache-write=invoice_demo_prices@http://127.0.0.1:18493
+--allow-http-valkey=invoice_demo_prices:v1:INVOICE_CACHE_PASSWORD@rediss://prices.example.com:6379
+```
+
+Use a distinct namespace per environment. Kin prefixes the public key with `kin:invoice_demo_prices:v1:`. Increment `cacheVersion` and the grant version together if the cached JSON format changes.
 
 ## Calculate a total over loopback HTTPS
 

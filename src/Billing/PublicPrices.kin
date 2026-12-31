@@ -1,0 +1,26 @@
+namespace App\Billing;
+
+use Kin\Http\HttpFailure;
+use Kin\Http\Response;
+
+#[Json] #[Record] final class PublicPrices
+{
+    public List<UnitPrice> $prices;
+
+    public static function catalog(): PublicPrices
+    {
+        $products = [new LineItem('BOOK: Notebook | A5 ruled', 1299), new LineItem('PEN: Pen', 245),
+            new LineItem('PAD: Sketchpad', 650), new LineItem('ERASER: Eraser', 245)];
+        $sorted = $products->sortBy(fn ($item) => $item->unitCents);
+        return new PublicPrices($sorted->map(fn ($item) {
+            readonly ($sku, _) = $item->catalogParts();
+            return new UnitPrice($sku, $item->unitCents);
+        }));
+    }
+
+    public function response(String $state): Result<Response, HttpFailure>
+    {
+        $response = Response::json($this)?;
+        return $response->withHeader('X-Cache', $state);
+    }
+}

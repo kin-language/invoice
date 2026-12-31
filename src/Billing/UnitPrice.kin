@@ -1,0 +1,7 @@
+namespace App\Billing;
+
+#[Json] #[Record] final class UnitPrice
+{
+    public String $sku;
+    public Int $unitCents;
+}

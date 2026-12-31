@@ -7,6 +7,7 @@ diff -u expected.txt build/actual.txt
 
 # Check the optional listeners without binding a port or fetching server packages.
 "${KIN:-kin}" check bin/prices.kin
+"${KIN:-kin}" check bin/prices-shared.kin
 "${KIN:-kin}" check bin/serve.kin
 "${KIN:-kin}" check bin/payment-server.kin
 "${KIN:-kin}" check bin/signed-samples.kin
