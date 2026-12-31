@@ -169,7 +169,9 @@ The form saves a `#[Flash]` notice alongside the count. Only a successful `GET /
 
 Try saving `03`. The form redirects back with `03` in the input and **Use digits only, without leading zeros.** The saved count above the form stays unchanged. Correct it to `3` and save, or reload to discard the error and return to the saved count.
 
-The [POST form](resources/views/invoices/defaults.kin.html) uses `{{ csrf }}` with `csrf: $session->csrf()`. Kin checks and removes `_token` before `$request->form()` on POST. Unexpected fields return 400. `Fields::integer` checks the payer count, and `FormFeedback::fromFields` uses `remember: ['payers']` to retain only that field from the form body. The template escapes the old input. Duplicate values and values over 512 bytes leave the input blank. A successful form GET consumes the feedback just like the save confirmation.
+The [POST form](resources/views/invoices/defaults.kin.html) uses `{{ csrf }}` with `csrf: $session->csrf()`. Kin checks and removes `_token` before `$request->form()` on POST. `$fields->validate<PayerForm>()` checks the inclusive range 1 to 999,999,999. `#[Input(strict: true)]` rejects unexpected fields with a 400 response even when the count is also invalid. In that case the listener saves nothing.
+
+For a payer count error, `FormFeedback::fromFields` uses `remember: ['payers']` to retain only that field from the form body. The template escapes the old input. Duplicate values and values over 512 bytes leave the input blank. A successful form GET consumes the feedback just like the save confirmation.
 
 `POST /session` accepts JSON with one integer `payers` from 1 to 999,999,999. Saving through JSON or rotating the session ID discards any pending form notice. The `__Host-kin-invoice` cookie carries an opaque ID, separate from the display preference. Anonymous reads default to four without creating a session. A `payers` query field overrides the saved count for one calculation only.
 

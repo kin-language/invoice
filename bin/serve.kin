@@ -7,6 +7,7 @@ use Kin\Html\FormAction;
 use Kin\Html\Html;
 use Kin\Html\HtmlDocument;
 use Kin\Html\HtmlFailure;
+use Kin\Http\FeedbackFailure;
 use Kin\Http\FieldCode;
 use Kin\Http\Fields;
 use Kin\Http\FormFeedback;
@@ -35,6 +36,11 @@ enum Action {
 #[Json] #[Record] final class PayerCount
 {
     public Int $payers;
+}
+
+#[Input(strict: true)] #[Record] final class PayerForm
+{
+    #[Range(min: 1, max: 999999999)] public Int $payers;
 }
 
 #[Json] #[Record] final class Notice
@@ -226,13 +232,11 @@ function defaultForm(Request $request, Session<SplitDefaults> $session, SplitDef
 #[Pure]
 function saveDefault(Fields $fields, SplitDefaults $defaults, Response $redirect): Result<SessionReply<SplitDefaults>, HttpFailure>
 {
-    foreach ($fields->source->fields() as $field) {
-        if ($field->name != 'payers') { return Ok(SessionReply::Keep(Response::empty(400)?)); }
-    }
-    return match ($fields->integer('payers', 1, 999999999)) {
-        Ok($payers) => Ok(SessionReply::Save($redirect, new SplitDefaults($payers, notice: new Notice('Default saved.')))),
-        Err($error) => match (FormFeedback::fromFields('split.defaults', $fields, [$error], remember: ['payers'])) {
+    return match ($fields->validate<PayerForm>()) {
+        Ok($form) => Ok(SessionReply::Save($redirect, new SplitDefaults($form->payers, notice: new Notice('Default saved.')))),
+        Err($errors) => match (FormFeedback::fromFields('split.defaults', $fields, $errors, remember: ['payers'])) {
             Ok($feedback) => Ok(SessionReply::Save($redirect, $defaults->with(notice: new Notice('', $feedback)))),
+            Err(FeedbackFailure::UnexpectedFields) => Ok(SessionReply::Keep(Response::empty(400)?)),
             Err($failure) => Ok(SessionReply::Keep(Response::empty(500)?)),
         },
     };
