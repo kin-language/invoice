@@ -326,6 +326,19 @@ printf '%s' 'action=clear' | ./build/coupon --allow-stdin
 
 `$fields->validate<ApplyCoupon | ClearCoupon>(by: 'action')` selects one strict record by its `#[Equals]` value. `apply` requires a coupon. `clear` rejects the `coupon` key even when blank. An unknown or repeated action, an extra field or an unrecognized coupon exits with status 1 and prints no total.
 
+## Preview pickup or delivery
+
+The [checkout example](bin/checkout.kin) reads a URL-encoded form of up to 4,096 bytes. Each address needs a city and postal code. Billing is required. Omit shipping for pickup (490 cents), or supply both shipping fields to add 350 cents for delivery (840 cents).
+
+```sh
+kin build bin/checkout.kin
+billing='billing[city]=Bern&billing[postalCode]=3011'
+printf '%s' "$billing" | ./build/checkout --allow-stdin
+printf '%s' "$billing&shipping[city]=Zug&shipping[postalCode]=6300" | ./build/checkout --allow-stdin
+```
+
+`Option<Address>` becomes `None` only when the whole shipping section is absent. Appending `&shipping[city]=` gives `empty_value` for `shipping[city]` and `missing` for `shipping[postalCode]`. The command exits with status 1 and sends the field errors to stderr without printing the submitted values. Both records are strict: `shipping.city`, `shipping[0]` and unknown fields are rejected.
+
 ## Pipe in an invoice
 
 ```sh

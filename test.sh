@@ -88,6 +88,20 @@ for form in 'action=apply' 'action=apply&coupon=UNKNOWN' 'action=clear&coupon=' 
     test -s build/coupon.err
 done
 
+"${KIN:-kin}" build bin/checkout.kin
+billing='billing[city]=Bern&billing[postalCode]=3011'
+printf '%s' "$billing" | ./build/checkout --allow-stdin > build/checkout.txt
+printf 'Checkout total: 490 cents\n' | cmp - build/checkout.txt
+printf '%s' "$billing&shipping%5Bcity%5D=Zug&shipping%5BpostalCode%5D=6300" | ./build/checkout --allow-stdin > build/checkout.txt
+printf 'Checkout total: 840 cents\n' | cmp - build/checkout.txt
+for field in 'shipping[city]' 'shipping[city]=' 'shipping[city]=Zug'; do
+    status=0
+    printf '%s' "$billing&$field" | ./build/checkout --allow-stdin > build/checkout.txt 2> build/checkout.err || status=$?
+    test "$status" -eq 1
+    test ! -s build/checkout.txt
+    grep -Fq '"shipping[postalCode]":"missing"' build/checkout.err
+done
+
 "${KIN:-kin}" build bin/import.kin
 invoice='{"items":[{"name":"Pen","unitCents":245,"quantity":2}],"discountCents":25}'
 printf '%s\n' "$invoice" | ./build/import --allow-stdin > build/import.txt 2> build/import.err

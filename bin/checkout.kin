@@ -1,0 +1,59 @@
+use App\Billing\Invoice;
+use App\Billing\LineItem;
+use Kin\Cli\ExitStatus;
+use Kin\Http\Fields;
+use Kin\Http\FormFeedback;
+use Kin\Http\Query;
+use Kin\IO\Stderr;
+use Kin\IO\Stdin;
+use function App\Billing\row;
+
+#[Input(strict: true)] #[Record] final class Address
+{
+    #[MaxCodePoints(80)] public String $city;
+    #[MaxCodePoints(16)] public String $postalCode;
+}
+
+#[Input(strict: true)] #[Record] final class Checkout
+{
+    public Address $billing;
+    public Option<Address> $shipping;
+}
+
+#[Pure]
+function checkout(Fields $fields): Result<Invoice, String>
+{
+    $invoice = new Invoice(items: [new LineItem('Pen', 245, quantity: 2)]);
+    return match ($fields->validate<Checkout>()) {
+        Ok($order) => match ($order->shipping) {
+            None => Ok($invoice),
+            Some($address) => Ok($invoice->with(shipping: new LineItem('Delivery', 350))),
+        },
+        Err($errors) => match (FormFeedback::fromFields('invoice.checkout', $fields, $errors)) {
+            Ok($feedback) => match (Json::encode($feedback->errors)) {
+                Ok($json) => Err($json),
+                Err($failure) => Err('Invalid address.'),
+            },
+            Err($failure) => Err('Invalid checkout fields.'),
+        },
+    };
+}
+
+#[Effects(Effect::Stdin, Effect::Stdout, Effect::Stderr)]
+Result<Invoice, String> $preview = match (Stdin::readText(maxBytes: 4096)) {
+    Ok($body) => match (Query::parseForm($body)) {
+        Ok($form) => checkout(new Fields($form)),
+        Err($invalid) => Err('Invalid form encoding.'),
+    },
+    Err($failure) => Err('Expected a UTF-8 form of at most 4096 bytes.'),
+};
+($ok, $message) = match ($preview) {
+    Ok($invoice) => (true, row('Checkout total', $invoice->total())),
+    Err($error) => (false, "{$error}\n"),
+};
+if (!$ok) {
+    Stderr::write($message);
+    return ExitStatus::Failure;
+}
+echo $message;
+return ExitStatus::Success;
