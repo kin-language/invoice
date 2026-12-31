@@ -19,6 +19,22 @@ Before the first offline build, run these commands individually from the **Kin c
 
 The last two dry runs cache the sources before reporting `authority approval required` (exit 3). Leave Kin's manifest unchanged. Kin grants the generated program the dependencies it needs. Return to the Invoice checkout to run `./test.sh` or build a listener.
 
+## Cache public prices on loopback HTTP
+
+The [price listener](bin/prices.kin) serves `GET /prices` on `127.0.0.1:18492`. It sorts four public products by price and stores only their SKUs and unit prices in cents. The fixed key `prices:v1:public` never includes request data. Keep customer discounts, invoices and sessions off this listener.
+
+After caching the HTTP packages, run the [loopback test](tests/prices.py) or start the listener yourself:
+
+```sh
+kin build bin/prices.kin
+python3 tests/prices.py
+./build/prices --allow-http-listen=127.0.0.1:18492 \
+    --allow-http-cache-read=prices@http://127.0.0.1:18492 \
+    --allow-http-cache-write=prices@http://127.0.0.1:18492
+```
+
+Run `curl -i http://127.0.0.1:18492/prices` twice in another terminal. The first response shows `X-Cache: miss`. A second request within two seconds shows `hit` without extending the expiry. Restarting the listener clears the cache. If storing the fresh list fails, the listener still returns the prices with `X-Cache: uncached`.
+
 ## Calculate a total over loopback HTTPS
 
 The optional [listener](bin/serve.kin) validates its routes once before opening the socket. Each request reuses the router and uses the same invoice calculator as the CLI. Kin sets `Cache-Control: no-store` on every session listener response, including errors.

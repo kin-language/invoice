@@ -1,0 +1,60 @@
+use App\Billing\LineItem;
+use Kin\Cli\ExitStatus;
+use Kin\Http\Cache;
+use Kin\Http\HttpFailure;
+use Kin\Http\Method;
+use Kin\Http\Request;
+use Kin\Http\Response;
+use Kin\Http\Server;
+
+#[Json] #[Record] final class UnitPrice
+{
+    public String $sku;
+    public Int $unitCents;
+}
+
+#[Json] #[Record] final class PublicPrices
+{
+    public List<UnitPrice> $prices;
+}
+
+function catalog(): PublicPrices
+{
+    $products = [new LineItem('BOOK: Notebook | A5 ruled', 1299), new LineItem('PEN: Pen', 245),
+        new LineItem('PAD: Sketchpad', 650), new LineItem('ERASER: Eraser', 245)];
+    $sorted = $products->sortBy(fn ($item) => $item->unitCents);
+    return new PublicPrices($sorted->map(fn ($item) {
+        readonly ($sku, _) = $item->catalogParts();
+        return new UnitPrice($sku, $item->unitCents);
+    }));
+}
+
+#[Effects(Effect::HttpCacheRead, Effect::HttpCacheWrite)]
+function handle(Request $request, Cache<PublicPrices> $cache): Result<Response, HttpFailure>
+{
+    if ($request->method != Method::Get) { return Response::empty(405); }
+    if ($request->url->encodedPath() != '/prices') { return Response::empty(404); }
+    $key = 'prices:v1:public';
+    ?PublicPrices $hit = match ($cache->get($key)) {
+        Ok($result) => match ($result) { Some($prices) => $prices, None => null },
+        Err($error) => null,
+    };
+    if ($hit != null) {
+        $response = Response::json($hit)?;
+        return $response->withHeader('X-Cache', 'hit');
+    }
+    $fresh = catalog();
+    $state = match ($cache->put($key, $fresh, ttlSeconds: 2)) {
+        Ok($saved) => 'miss',
+        Err($error) => 'uncached',
+    };
+    $response = Response::json($fresh)?;
+    return $response->withHeader('X-Cache', $state);
+}
+
+#[Effects(Effect::HttpListen, Effect::HttpCacheRead, Effect::HttpCacheWrite)]
+return match (Server::serve(handle(...), cache: 'prices', listen: '127.0.0.1:18492',
+    maxConnections: 4, maxHandlers: 2, maxBodyBytes: 1024, readTimeoutMs: 5000, writeTimeoutMs: 5000)) {
+    Ok($served) => ExitStatus::Success,
+    Err($failure) => ExitStatus::Failure,
+};
