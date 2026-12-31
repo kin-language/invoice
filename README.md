@@ -16,7 +16,7 @@ Before the first offline build, run these commands individually from the **Kin c
 | `blood pkg add bsqlite --caps Clock,Fs,Random,Stdio --dry-run` | SQLite fixtures | 0 |
 | `blood pkg add http --dry-run` | HTTP and HTTPS listeners | 3 |
 | `blood pkg add tls.awslc --dry-run` | HTTPS listeners and optional Valkey cache | 3 |
-| `blood pkg add redis --caps Clock,Fs,Net,Random --dry-run` | Optional Valkey cache only | 3 |
+| `blood pkg add redis --caps Clock,Fs,Net,Random --dry-run` | Optional Valkey cache and persistent sessions | 3 |
 
 The last three dry runs cache the sources before reporting `authority approval required` (exit 3). Leave Kin's manifest unchanged. Kin grants the generated program the dependencies it needs. Return to the Invoice checkout to run `./test.sh` or build a listener.
 
@@ -182,6 +182,31 @@ The [POST form](resources/views/invoices/defaults.kin.html) uses `{{ csrf }}` wi
 ```
 
 The split shows three shares of 155 cents. PUT rotates the ID and keeps three payers. DELETE revokes it and restores the default of four. Sessions expire after 30 minutes idle or 12 hours total and disappear on restart. The split form stays GET-only.
+
+## Persist a split preference across restarts (optional)
+
+The [persistent HTTPS example](bin/split-persistent.kin) runs separately on port 8444. The original `serve` command still keeps sessions in memory. `GET /split` divides 3,862 cents among four people by default. `POST /split` with JSON `{"payers":3}` saves only the payer count (1 through 12). `DELETE /split` clears the preference. Both writes require the exact origin `https://127.0.0.1:8444` and a fresh CSRF proof: fetch it with `GET /split` and `X-CSRF-Token: Fetch`, retain the cookies and send the returned token in `X-CSRF-Token`.
+
+After caching the HTTPS and Redis packages, inspect and build without a store or credentials:
+
+```sh
+kin permissions bin/split-persistent.kin
+kin build bin/split-persistent.kin
+```
+
+Use a **dedicated standalone Valkey primary** with verified TLS and `maxmemory-policy noeviction`. Never share the price cache, even through another DNS name. Kin checks `ROLE` and `CONFIG GET maxmemory-policy` and requires `EVAL`. If storage is unavailable, requests fail with 503 rather than falling back to memory. A write may have committed even if its reply was lost.
+
+The grants below illustrate the configuration. Replace the example endpoint and namespace in both source and grants before rebuilding. Use the disposable TLS identity described above. Supply a dedicated password and a separate CSRF key (32 random bytes in standard Base64) through the host's secret manager. Never put secret values in grants or send them to the example host.
+
+```text
+--allow-https-listen=invoice@127.0.0.1:8444
+--allow-tls-chain=invoice=PATH_TO_CERTIFICATE
+--allow-tls-key=invoice=PATH_TO_PRIVATE_KEY
+--allow-session=split@127.0.0.1:8444
+--allow-session-valkey=split:invoice_demo_split:v1:INVOICE_SESSION_PASSWORD:INVOICE_SESSION_CSRF_KEY@https://127.0.0.1:8444=rediss://sessions.example.com:6379
+```
+
+Keep the origin, session name, namespace, version and CSRF key stable across compatible replicas. For incompatible changes, drain old replicas and choose a fresh namespace or version. Never reuse a retired namespace: restoring stale sessions can undo logout.
 
 ## Inspect an optional HTTPS link check
 

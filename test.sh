@@ -9,6 +9,7 @@ diff -u expected.txt build/actual.txt
 "${KIN:-kin}" check bin/prices.kin
 "${KIN:-kin}" check bin/prices-shared.kin
 "${KIN:-kin}" check bin/serve.kin
+"${KIN:-kin}" check bin/split-persistent.kin
 "${KIN:-kin}" check bin/payment-server.kin
 "${KIN:-kin}" check bin/signed-samples.kin
 "${KIN:-kin}" check bin/draft-server.kin
