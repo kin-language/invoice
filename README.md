@@ -8,7 +8,7 @@ The SQLite fixtures need Python 3 with `sqlite3`. Migrations and writes also nee
 
 ## Cache Blood packages
 
-Before the first offline build, run these commands individually from the **Kin compiler checkout** with Blood 0.0.28:
+Before the first offline build, run these commands individually from the **Kin compiler checkout** with Blood 0.0.29:
 
 | Command | Needed for | Expected exit |
 | --- | --- | --- |
@@ -70,7 +70,7 @@ Clients can reuse one HTTPS connection for up to 50 requests, including the firs
 
 On Ctrl-C or SIGTERM, Kin stops accepting connections, closes unfinished uploads and handshakes, and returns 503 to queued session requests. With `drainTimeoutMs: 5000`, running handlers, responses and TLS shutdown share a five-second budget. If it expires, Kin closes the remaining sockets and waits for workers before exiting with an error. A write can still commit even if the client misses the reply.
 
-Use synthetic data only. Blood 0.0.28 describes its TLS implementation as pre-alpha and unaudited. Other local processes can reach this development server without authenticating. The default demo and test suite never open a listening socket.
+Use synthetic data only. Blood 0.0.29's TLS integration remains unaudited. Other local processes can reach this development server without authenticating. The default demo and test suite never open a listening socket.
 
 First [cache the HTTPS dependencies](#cache-blood-packages), then run the following commands from Invoice.
 
@@ -328,14 +328,19 @@ printf '%s' 'action=clear' | ./build/coupon --allow-stdin
 
 ## Preview pickup or delivery
 
-The [checkout example](bin/checkout.kin) reads a URL-encoded form of up to 4,096 bytes. Each address needs a city and postal code. Billing is required. Omit shipping for pickup (490 cents), or supply both shipping fields to add 350 cents for delivery (840 cents).
+The [checkout example](bin/checkout.kin) reads a URL-encoded form of up to 4,096 bytes. Send one to six lines, each with a SKU and a quantity from 1 to 50. The [catalog](src/Billing/PublicPrices.kin) sets prices for `PEN`, `BOOK`, `PAD` and `ERASER`. Checkout rejects unknown SKUs and submitted prices.
 
 ```sh
 kin build bin/checkout.kin
 billing='billing[city]=Bern&billing[postalCode]=3011'
-printf '%s' "$billing" | ./build/checkout --allow-stdin
-printf '%s' "$billing&shipping[city]=Zug&shipping[postalCode]=6300" | ./build/checkout --allow-stdin
+items='items[0][sku]=PEN&items[0][quantity]=2&items[1][sku]=BOOK&items[1][quantity]=1'
+printf '%s' "$billing&$items" | ./build/checkout --allow-stdin
+printf '%s' "$billing&$items&shipping[city]=Zug&shipping[postalCode]=6300" | ./build/checkout --allow-stdin
 ```
+
+Two pens at 245 cents each and one notebook at 1,299 cents total 1,789 cents for pickup. Delivery adds 350 cents, bringing the total to 2,139 cents. Billing is required in both cases.
+
+`#[Count(min: 1, max: 6)]` reserves 12 fields for `List<LineInput>` and leaves four for the two addresses. Number rows consecutively from zero. Fields can arrive in any order. A gap reports `sparse_list` on `items`; an invalid quantity points to its row, such as `items[1][quantity]`.
 
 `Option<Address>` becomes `None` only when the whole shipping section is absent. Appending `&shipping[city]=` gives `empty_value` for `shipping[city]` and `missing` for `shipping[postalCode]`. The command exits with status 1 and sends the field errors to stderr without printing the submitted values. Both records are strict: `shipping.city`, `shipping[0]` and unknown fields are rejected.
 

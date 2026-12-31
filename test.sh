@@ -90,16 +90,26 @@ done
 
 "${KIN:-kin}" build bin/checkout.kin
 billing='billing[city]=Bern&billing[postalCode]=3011'
-printf '%s' "$billing" | ./build/checkout --allow-stdin > build/checkout.txt
+pens='items[0][sku]=PEN&items[0][quantity]=2'
+book='items[1][sku]=BOOK&items[1][quantity]=1'
+printf '%s' "$billing&$pens" | ./build/checkout --allow-stdin > build/checkout.txt
 printf 'Checkout total: 490 cents\n' | cmp - build/checkout.txt
-printf '%s' "$billing&shipping%5Bcity%5D=Zug&shipping%5BpostalCode%5D=6300" | ./build/checkout --allow-stdin > build/checkout.txt
-printf 'Checkout total: 840 cents\n' | cmp - build/checkout.txt
-for field in 'shipping[city]' 'shipping[city]=' 'shipping[city]=Zug'; do
+printf '%s' "$billing&$book&$pens&shipping%5Bcity%5D=Zug&shipping%5BpostalCode%5D=6300" | ./build/checkout --allow-stdin > build/checkout.txt
+printf 'Checkout total: 2139 cents\n' | cmp - build/checkout.txt
+reject_checkout() {
     status=0
-    printf '%s' "$billing&$field" | ./build/checkout --allow-stdin > build/checkout.txt 2> build/checkout.err || status=$?
+    printf '%s' "$1" | ./build/checkout --allow-stdin > build/checkout.txt 2> build/checkout.err || status=$?
     test "$status" -eq 1
     test ! -s build/checkout.txt
-    grep -Fq '"shipping[postalCode]":"missing"' build/checkout.err
+    grep -Fq "$2" build/checkout.err
+}
+reject_checkout "$billing" '"items":"too_few_items"'
+reject_checkout "$billing&$book" '"items":"sparse_list"'
+reject_checkout "$billing&$pens&items[1][sku]=BOOK" '"items[1][quantity]":"missing"'
+reject_checkout "$billing&$pens&items[0][unitCents]=1" 'Invalid checkout fields.'
+reject_checkout "$billing&$pens&items[1][sku]=UNKNOWN&items[1][quantity]=1" 'items[1][sku]'
+for field in 'shipping[city]' 'shipping[city]=' 'shipping[city]=Zug'; do
+    reject_checkout "$billing&$pens&$field" '"shipping[postalCode]":"missing"'
 done
 
 "${KIN:-kin}" build bin/import.kin

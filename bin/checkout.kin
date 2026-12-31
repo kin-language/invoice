@@ -1,5 +1,7 @@
 use App\Billing\Invoice;
 use App\Billing\LineItem;
+use App\Billing\PublicPrices;
+use App\Billing\UnitPrice;
 use Kin\Cli\ExitStatus;
 use Kin\Http\Fields;
 use Kin\Http\FormFeedback;
@@ -14,25 +16,49 @@ use function App\Billing\row;
     #[MaxCodePoints(16)] public String $postalCode;
 }
 
+#[Input(strict: true)] #[Record] final class LineInput
+{
+    #[MaxCodePoints(32)] public String $sku;
+    #[Range(min: 1, max: 50)] public Int $quantity;
+}
+
 #[Input(strict: true)] #[Record] final class Checkout
 {
+    #[Count(min: 1, max: 6)] public List<LineInput> $items;
     public Address $billing;
     public Option<Address> $shipping;
 }
 
 #[Pure]
+function priceOrder(Checkout $order): Result<Invoice, String>
+{
+    Result<Map<String, UnitPrice>, String> $indexed = match (PublicPrices::catalog()->prices->keyBy(fn ($product) => $product->sku)) {
+        Ok($index) => Ok($index),
+        Err($duplicate) => Err('Duplicate catalog SKU.'),
+    };
+    $catalog = $indexed?;
+    MutableList<LineItem> $items = [];
+    foreach ($order->items as $i => $line) {
+        ?UnitPrice $price = match ($catalog[$line->sku]) { Some($entry) => $entry, None => null };
+        if ($price == null) { return Err("Unknown SKU at items[{$i}][sku]."); }
+        $items[] = new LineItem($price->sku, $price->unitCents, $line->quantity);
+    }
+    ?LineItem $shipping = match ($order->shipping) {
+        None => null,
+        Some($address) => new LineItem('Delivery', 350),
+    };
+    return Ok(new Invoice(items: $items->freeze(), shipping: $shipping));
+}
+
+#[Pure]
 function checkout(Fields $fields): Result<Invoice, String>
 {
-    $invoice = new Invoice(items: [new LineItem('Pen', 245, quantity: 2)]);
     return match ($fields->validate<Checkout>()) {
-        Ok($order) => match ($order->shipping) {
-            None => Ok($invoice),
-            Some($address) => Ok($invoice->with(shipping: new LineItem('Delivery', 350))),
-        },
+        Ok($order) => priceOrder($order),
         Err($errors) => match (FormFeedback::fromFields('invoice.checkout', $fields, $errors)) {
             Ok($feedback) => match (Json::encode($feedback->errors)) {
                 Ok($json) => Err($json),
-                Err($failure) => Err('Invalid address.'),
+                Err($failure) => Err('Invalid checkout fields.'),
             },
             Err($failure) => Err('Invalid checkout fields.'),
         },
