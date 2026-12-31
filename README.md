@@ -314,6 +314,18 @@ kin build bin/payment-window.kin
 
 `Clock::now()` sets the start of a 30-minute window. `Clock::tick()` and `elapsedSince()` measure the expiry calculation in whole microseconds, which can be zero. The preview prints both timestamps in UTC and sends no link. Only this command needs the two clock grants.
 
+## Preview a coupon action
+
+The [coupon example](bin/coupon.kin) reads one URL-encoded form from stdin, up to 4,096 bytes. Each run starts with two 245-cent pens and a 25-cent discount. Applying `WELCOME` replaces the discount with 125 cents, leaving 365 cents due. `MEMBER` leaves 290 cents due. Clearing the discount restores the full 490 cents. Nothing is saved.
+
+```sh
+kin build bin/coupon.kin
+printf '%s' 'action=apply&coupon=WELCOME' | ./build/coupon --allow-stdin
+printf '%s' 'action=clear' | ./build/coupon --allow-stdin
+```
+
+`$fields->validate<ApplyCoupon | ClearCoupon>(by: 'action')` selects one strict record by its `#[Equals]` value. `apply` requires a coupon. `clear` rejects the `coupon` key even when blank. An unknown or repeated action, an extra field or an unrecognized coupon exits with status 1 and prints no total.
+
 ## Pipe in an invoice
 
 ```sh

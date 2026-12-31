@@ -74,6 +74,20 @@ for grant in --allow-wall-clock --allow-monotonic-clock; do
     test -s build/window.err
 done
 
+"${KIN:-kin}" build bin/coupon.kin
+printf '%s' 'action=apply&coupon=WELCOME' | ./build/coupon --allow-stdin > build/coupon.txt
+printf 'Preview total: 365 cents\n' | cmp - build/coupon.txt
+printf '%s' 'action=clear' | ./build/coupon --allow-stdin > build/coupon.txt
+printf 'Preview total: 490 cents\n' | cmp - build/coupon.txt
+for form in 'action=apply' 'action=apply&coupon=UNKNOWN' 'action=clear&coupon=' \
+    'action=clear&coupon=WELCOME' 'action=apply&action=clear&coupon=MEMBER' 'action=other'; do
+    status=0
+    printf '%s' "$form" | ./build/coupon --allow-stdin > build/coupon.txt 2> build/coupon.err || status=$?
+    test "$status" -eq 1
+    test ! -s build/coupon.txt
+    test -s build/coupon.err
+done
+
 "${KIN:-kin}" build bin/import.kin
 invoice='{"items":[{"name":"Pen","unitCents":245,"quantity":2}],"discountCents":25}'
 printf '%s\n' "$invoice" | ./build/import --allow-stdin > build/import.txt 2> build/import.err

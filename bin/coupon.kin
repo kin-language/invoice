@@ -1,0 +1,49 @@
+use App\Billing\Invoice;
+use App\Billing\LineItem;
+use Kin\Cli\ExitStatus;
+use Kin\Http\Fields;
+use Kin\Http\Query;
+use Kin\IO\Stderr;
+use Kin\IO\Stdin;
+use function App\Billing\row;
+
+#[Input(strict: true)] #[Record] final class ApplyCoupon
+{
+    #[Equals('apply')] public String $action;
+    #[MaxCodePoints(32)] public String $coupon;
+}
+
+#[Input(strict: true)] #[Record] final class ClearCoupon
+{
+    #[Equals('clear')] public String $action;
+}
+
+#[Pure]
+function previewCoupon(Fields $fields): ?Invoice
+{
+    $invoice = new Invoice(items: [new LineItem('Pen', 245, quantity: 2)], discountCents: 25);
+    Map<String, Int> $discounts = ['WELCOME' => 125, 'MEMBER' => 200];
+    return match ($fields->validate<ApplyCoupon | ClearCoupon>(by: 'action')) {
+        Ok(ApplyCoupon $apply) => match ($discounts->has($apply->coupon)) {
+            true => $invoice->updateCoupon(['coupon' => $apply->coupon], $discounts),
+            false => null,
+        },
+        Ok(ClearCoupon $clear) => $invoice->updateCoupon(['coupon' => null], $discounts),
+        Err($errors) => null,
+    };
+}
+
+#[Effects(Effect::Stdin, Effect::Stdout, Effect::Stderr)]
+?Invoice $preview = match (Stdin::readText(maxBytes: 4096)) {
+    Ok($body) => match (Query::parseForm($body)) {
+        Ok($form) => previewCoupon(new Fields($form)),
+        Err($invalid) => null,
+    },
+    Err($failure) => null,
+};
+if ($preview == null) {
+    Stderr::write("Expected action=apply with coupon WELCOME or MEMBER, or action=clear alone.\n");
+    return ExitStatus::Failure;
+}
+echo row('Preview total', $preview->total());
+return ExitStatus::Success;
