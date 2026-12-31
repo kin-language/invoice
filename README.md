@@ -420,6 +420,14 @@ With the conflicts removed, both writes commit and the command prints `Receipts 
 
 The [payment fixture](#record-a-payment-and-receipt-together) runs it with `--allow-sqlite-live-read=payments=PATH` against the same local WAL database. While another connection holds an uncommitted payment, the list still shows `INV-001`. After `record-payment` commits, the list is empty.
 
+Before sending reminders, check for unpaid invoices that already have receipts from specific sources:
+
+```sh
+./build/outstanding --allow-sqlite-live-read=payments=PATH -- import bank
+```
+
+`whereIn('source', $sources)` matches either source. `whereExists` checks only receipts linked to the current invoice, so two matching receipts still produce one invoice number. Without source arguments the command lists all unpaid invoices, including those without receipts. The filter accepts up to 254 sources, leaving two SQLite bindings for the paid flag and page cursor. `kin permissions bin/outstanding.kin` lists `receipts` under `subqueryTables` for the filtered read. Both paths use the same live-read grant.
+
 Each page sees the commits available when it starts. A newly outstanding invoice at or below the last ID can be missed. The command prints each page as it goes, so check the exit status before treating the list as complete. Kin permits only `SELECT` with this grant, but SQLite may need writable files for locking and shared memory. Use a [snapshot](#read-a-sqlite-snapshot) for read-only files.
 
 ## Serve payment status over loopback HTTP

@@ -103,6 +103,20 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         partial = subprocess.run(outstanding, capture_output=True, check=True, text=True, timeout=10)
         assert partial.stdout.splitlines() == [*numbers, 'INV-200'] and not partial.stderr
 
+        # Match 26 unpaid invoices across two pages, even with two receipts on the first.
+        connection.executemany('INSERT INTO receipts VALUES (?, ?, ?)',
+                               [(f'REVIEW-{i}', i, 'import') for i in range(-120, 5, 5)] +
+                               [('EXTRA', -120, 'import'), ('BANK', 5, 'bank'), ('OTHER', 10, 'cash')])
+        review = [*outstanding, '--', 'import', 'bank']
+        assert subprocess.check_output(review, text=True, timeout=10).splitlines() == numbers[:26]
+        assert subprocess.check_output([*outstanding, '--', 'missing']) == (
+            b'No outstanding invoices with matching receipts.\n')
+        limit = [*review, *(['import'] * 252)]
+        assert subprocess.check_output(limit, text=True, timeout=10).splitlines() == numbers[:26]
+        excess = subprocess.run([*limit, 'cash'], capture_output=True)
+        assert excess.returncode == 2 and not excess.stdout
+        assert excess.stderr == b'Specify at most 254 receipt sources.\n'
+
         connection.execute("UPDATE invoices SET number = 'INV-999' WHERE id = 17")
         missing = subprocess.run(report, capture_output=True)
         assert missing.returncode == 1 and not missing.stdout

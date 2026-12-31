@@ -1,3 +1,4 @@
+use Kin\Cli\Args;
 use Kin\Cli\ExitStatus;
 use Kin\Database\Query;
 use Kin\Database\Sqlite;
@@ -10,14 +11,32 @@ use Kin\IO\Stderr;
     public String $number;
 }
 
-#[Effects(Effect::SqliteLiveRead, Effect::Stdout, Effect::Stderr)]
+#[Effects(Effect::Args, Effect::SqliteLiveRead, Effect::Stdout, Effect::Stderr)]
+$sources = Args::all();
+// Reserve two of the 256 bindings for the paid flag and the next page's cursor.
+if ($sources->count() > 254) {
+    Stderr::write("Specify at most 254 receipt sources.\n");
+    return ExitStatus::Usage;
+}
 ?Int $after = null;
 while (true) {
-    ($items, $next, $error) = match (Sqlite::livePage<OutstandingInvoice>(
-        'payments',
-        Query::table('invoices')->where('paid', 0)->orderBy('id'),
-        size: 25, after: $after,
-    )) {
+    $result = match ($sources->isEmpty()) {
+        true => Sqlite::livePage<OutstandingInvoice>(
+            'payments',
+            Query::table('invoices')->where('paid', 0)->orderBy('id'),
+            size: 25, after: $after,
+        ),
+        false => Sqlite::livePage<OutstandingInvoice>(
+            'payments',
+            Query::table('invoices')->where('paid', 0)
+                ->whereExists(Query::table('receipts')
+                    ->whereColumn('invoice_id', 'invoices.id')
+                    ->whereIn('source', $sources))
+                ->orderBy('id'),
+            size: 25, after: $after,
+        ),
+    };
+    ($items, $next, $error) = match ($result) {
         Ok($page) => ($page->items, $page->next, ''),
         Err(SqliteLiveFailure::Busy) => ([], null, "Payment database busy.\n"),
         Err(SqliteLiveFailure::Read($reason)) => ([], null, "Could not list outstanding invoices.\n"),
@@ -26,7 +45,10 @@ while (true) {
         Stderr::write($error);
         return ExitStatus::Failure;
     }
-    if ($after == null && $items->isEmpty()) { echo "No outstanding invoices.\n"; }
+    if ($after == null && $items->isEmpty()) {
+        if ($sources->isEmpty()) { echo "No outstanding invoices.\n"; }
+        else { echo "No outstanding invoices with matching receipts.\n"; }
+    }
     foreach ($items as $invoice) {
         echo $invoice->number . "\n";
     }
