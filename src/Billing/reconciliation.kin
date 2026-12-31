@@ -16,14 +16,23 @@ function statusFields(String $row): Result<List<String>, RegexFailure>
     return $separator->split(subject: $row, maxParts: null);
 }
 
-function paymentsFor(String $invoice, List<(String, Int | Decimal | Null)> $payments): Result<Decimal, RegexFailure>
+function paymentsFor(
+    String $invoice,
+    List<(String, Int | Decimal | Null)> $payments,
+    #[Tag('review')] List<PaymentReviewRule> $rules
+): Result<PaymentReconciliation, RegexFailure>
 {
     $reference = Regex::compile('\\bINV-(?P<number>[0-9]+)\\b')?;
     $paid = 0.00d;
+    $review = '';
     foreach ($payments as $entry) {
         readonly ($memo, $payment) = $entry;
         // A second reference makes the allocation ambiguous.
         $hits = $reference->findAll($memo, limit: 2)?;
+        foreach ($rules as $rule) {
+            $flag = $rule->flag($payment, $hits->count());
+            if ($flag != null) { $review = $review . "Review: {$flag}: {$memo}\n"; }
+        }
         if ($hits->count() > 1) { continue; }
         $matches = match ($hits->first()) {
             Some($m) => ($m->named('number') ?? '') == $invoice,
@@ -31,7 +40,7 @@ function paymentsFor(String $invoice, List<(String, Int | Decimal | Null)> $paym
         };
         if ($matches) { $paid = $paid + receivedAmount($payment); }
     }
-    return Ok($paid);
+    return Ok(new PaymentReconciliation(paid: $paid, review: $review));
 }
 
 // Pending payments contribute nothing. Cards report cents, transfers report units.

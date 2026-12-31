@@ -46,6 +46,8 @@ INV-7: 5.00
 INV-007X: 1.00
 
 Payment reconciliation
+Review: pending: INV-007
+Review: ambiguous: Batch: INV-007, INV-008
 Balance 38.62: unpaid
 Balance 0.0000: settled
 Balance -0.0100: overpaid

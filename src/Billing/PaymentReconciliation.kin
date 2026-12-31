@@ -1,0 +1,8 @@
+namespace App\Billing;
+
+#[Record]
+final class PaymentReconciliation
+{
+    public Decimal $paid;
+    public String $review;
+}

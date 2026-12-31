@@ -522,4 +522,6 @@ The [payment label reader](src/Billing/reconciliation.kin) decodes unpadded Base
 
 `groupBy()` lists incoming payments by exact memo in first-seen order. The four `INV-007` entries keep their original order, including the pending payment. Reconciliation credits a transfer only when its memo contains exactly one invoice reference. Memos with multiple references stay unallocated.
 
+Run `kin bindings bin/invoice.kin` to see the `review` group that Kin supplies to `paymentsFor` through `#[Tag('review')] List<PaymentReviewRule> $rules`. [PendingPayment](src/Billing/PendingPayment.kin) flags the pending `INV-007` entry and [AmbiguousReference](src/Billing/AmbiguousReference.kin) flags the 1,200-cent batch naming two invoices. The rules run in declaration order and only report issues. Replacing the provider's list with `[]` silences both notices and leaves `INV-007` settled at 3,862 cents. Removing the provider entirely is a compile error.
+
 `Regex->split()` reads stored statuses separated by commas or semicolons. In `unpaid,;SETTLED;settled`, the second field is missing and the third fails the case-sensitive status check.

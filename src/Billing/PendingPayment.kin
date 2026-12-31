@@ -1,0 +1,11 @@
+namespace App\Billing;
+
+#[Record]
+final class PendingPayment implements PaymentReviewRule
+{
+    public function flag(Int | Decimal | Null $payment, Int $references): ?String
+    {
+        if ($payment == null) { return 'pending'; }
+        return null;
+    }
+}

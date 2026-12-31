@@ -1,3 +1,4 @@
+use App\Billing\AmbiguousReference;
 use App\Billing\CachePolicy;
 use App\Billing\DiscountRate;
 use App\Billing\HalfAway;
@@ -7,7 +8,10 @@ use App\Billing\InvoiceCalculator;
 use App\Billing\LineItem;
 use App\Billing\NoStore;
 use App\Billing\PaymentPreview;
+use App\Billing\PaymentReconciliation;
+use App\Billing\PaymentReviewRule;
 use App\Billing\PaymentStatus;
+use App\Billing\PendingPayment;
 use App\Billing\SplitRequest;
 use Kin\Binary\BinaryFailure;
 use Kin\Http\Query;
@@ -27,6 +31,7 @@ use function App\Billing\row;
 use function App\Billing\splitInvoice;
 use function App\Billing\statusFields;
 
+#[Provide(PaymentReviewRule::class, [PendingPayment::class, AmbiguousReference::class], tag: 'review')]
 #[Provide(CachePolicy::class, NoStore::class, when: PaymentPreview::class)]
 readonly Map<String, Int> $lineDiscounts = ['PEN' => 30, 'SAMPLE' => 50, 'BULK' => 175, 'BOOK' => 400];
 readonly Map<String, Int> $invoiceDiscounts = ['WELCOME' => 125, 'MEMBER' => 200, 'STUDENT' => 250, 'LOYAL' => 300, 'VIP' => 500];
@@ -140,13 +145,15 @@ foreach ($byMemo as $memo => $entries) {
 }
 
 echo "\nPayment reconciliation\n";
-?Decimal $paid = match (paymentsFor('007', $payments)) {
-    Ok($sum) => $sum,
+?PaymentReconciliation $result = match (paymentsFor('007', $payments)) {
+    Ok($report) => $report,
     Err($error) => null,
 };
-if ($paid == null) {
+if ($result == null) {
     echo "Could not check payment references.\n";
 } else {
+    echo $result->review;
+    $paid = $result->paid;
     $balance = $amount - $paid;
     foreach ([$amount, $balance, $paid - 38.63d, 38.63d - $paid] as $remaining) {
         $state = paymentStatus($amount, $remaining)->value;
@@ -170,9 +177,9 @@ foreach ($fields ?? [] as $raw) {
     };
 }
 
-if ($paid != null) {
+if ($result != null) {
     $history = [paymentStatus($amount, $amount)];
-    $updated = $history->append(paymentStatus($amount, $amount - $paid));
+    $updated = $history->append(paymentStatus($amount, $amount - $result->paid));
     $before = $history->count();
     $after = $updated->count();
     echo "Status history: {$before} -> {$after}";

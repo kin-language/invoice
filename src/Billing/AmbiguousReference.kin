@@ -1,0 +1,11 @@
+namespace App\Billing;
+
+#[Record]
+final class AmbiguousReference implements PaymentReviewRule
+{
+    public function flag(Int | Decimal | Null $payment, Int $references): ?String
+    {
+        if ($references > 1) { return 'ambiguous'; }
+        return null;
+    }
+}
