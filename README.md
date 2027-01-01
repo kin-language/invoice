@@ -455,7 +455,17 @@ To see the minimum for each qualifying product, run:
 
 The same SKU appears as `PEN (min 3)` under `STUDY` and `PEN (min 1)` under `WELCOME`. `#[Pivot] public Assignment $assignment;` loads the minimum from each `promotion_products` row alongside the product. The flat `Assignment` record declares only `minimum_quantity`. The loader uses both foreign keys internally.
 
-Use integer prices from 0 to 999999999 cents and quantities from 1 to 1000000. The filters exclude nonpositive minimums. Each list allows 100 promotions and 400 memberships. A shared product counts once per promotion. The fixture compares the lists with SQLite joins and checks that a 401st match fails before any output.
+Use integer prices from 0 to 999999999 cents and quantities from 1 to 1000000. The filters exclude nonpositive minimums. Unpaged lists allow 100 promotions and 400 memberships. A shared product counts once per promotion. The fixture compares the lists with SQLite joins and checks that a 401st match fails before any output.
+
+For larger catalogs, append `--page` to `--requirements`:
+
+```sh
+./build/catalog-promotions --allow-sqlite-live-read=catalog=PATH --allow-sqlite-read-scope=catalog -- --requirements 250 3 --page
+```
+
+Each page shows up to two matching promotions in ID order. If the last line says `After: 7`, replace `--page` with `--after 7` and keep the price and quantity unchanged. To go back, use `--before ID` with the first promotion ID on the current page. Both directions keep products in the same order.
+
+Scoped `page()` applies `withWhereHas()` before selecting promotions. Only the visible promotions count toward the page limit of 200 matching memberships. If they exceed it, the command fails without printing a partial list or cursor.
 
 To see when buying more units would qualify another product at the same price cap, run:
 

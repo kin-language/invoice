@@ -25,6 +25,7 @@ enum PromotionRelation
 
 #[Row] #[Record] final class Promotion
 {
+    public Int $id;
     public String $code;
     public List<Product> $products;
 }
@@ -42,10 +43,16 @@ $mode = $args[0] ?? '';
 $matching = $mode == '--matching' || $mode == '--requirements';
 $maxPrice = match (Json::decode<Int>($args[1] ?? '0')) { Ok($value) => $value, Err($failure) => -1 };
 $quantity = match (Json::decode<Int>($args[2] ?? '1')) { Ok($value) => $value, Err($failure) => 0 };
-if (!$args->isEmpty() && ($args->count() != 3 ||
+$direction = $args[3] ?? '';
+$backward = $direction == '--before';
+?Int $anchor = match (Json::decode<Int>($args[4] ?? 'null')) { Ok($value) => $value, Err($failure) => null };
+$paged = $mode == '--requirements' && (($direction == '--page' && $args->count() == 4) ||
+    (($backward || $direction == '--after') && $args->count() == 5 && $anchor != null && $anchor > 0));
+if (!$args->isEmpty() && ((!$paged && $args->count() != 3) ||
     ($mode != '--eligible' && !$matching && $mode != '--coverage' && $mode != '--thresholds') ||
     $maxPrice < 0 || $maxPrice > 999999999 || $quantity < 1 || $quantity > 1000000)) {
     Stderr::write("Expected --eligible, --matching, --requirements, --coverage or --thresholds followed by MAX_UNIT_CENTS QUANTITY, or no arguments.\n");
+    Stderr::write("Only --requirements accepts a trailing --page, --after ID or --before ID.\n");
     return ExitStatus::Usage;
 }
 if ($mode == '--thresholds') {
@@ -99,37 +106,61 @@ if ($mode == '--coverage') {
     echo "With eligible products: {$yes}\nWithout eligible products: {$no}\n";
     return ExitStatus::Success;
 }
-$result = Sqlite::readTransaction<List<Promotion>, String>('catalog', fn ($tx) {
-    if ($matching) {
-        return $tx->all<Promotion>(Query::table('promotions')->orderBy('code')
+$result = Sqlite::readTransaction<(List<Promotion>, ?Int), String>('catalog', fn ($tx) {
+    if ($backward) {
+        $page = $tx->page<Promotion>(Query::table('promotions')->orderBy('id')
             ->withWhereHas(products: PromotionRelation::Products
                 ->where('unit_cents', '<=', $maxPrice)
                 ->wherePivot('minimum_quantity', '>=', 1)->wherePivot('minimum_quantity', '<=', $quantity)
-                ->orderBy('unit_cents')->orderByPivot('minimum_quantity'), maxRows: 400), maxRows: 100);
+                ->orderBy('unit_cents')->orderByPivot('minimum_quantity'), maxRows: 200), size: 2, before: $anchor)?;
+        return Ok(($page->items, $page->previous));
+    }
+    if ($paged) {
+        $page = $tx->page<Promotion>(Query::table('promotions')->orderBy('id')
+            ->withWhereHas(products: PromotionRelation::Products
+                ->where('unit_cents', '<=', $maxPrice)
+                ->wherePivot('minimum_quantity', '>=', 1)->wherePivot('minimum_quantity', '<=', $quantity)
+                ->orderBy('unit_cents')->orderByPivot('minimum_quantity'), maxRows: 200), size: 2, after: $anchor)?;
+        return Ok(($page->items, $page->next));
+    }
+    if ($matching) {
+        $rows = $tx->all<Promotion>(Query::table('promotions')->orderBy('code')
+            ->withWhereHas(products: PromotionRelation::Products
+                ->where('unit_cents', '<=', $maxPrice)
+                ->wherePivot('minimum_quantity', '>=', 1)->wherePivot('minimum_quantity', '<=', $quantity)
+                ->orderBy('unit_cents')->orderByPivot('minimum_quantity'), maxRows: 400), maxRows: 100)?;
+        return Ok(($rows, null));
     }
     if ($mode == '--eligible') {
-        return $tx->all<Promotion>(Query::table('promotions')->orderBy('code')
+        $rows = $tx->all<Promotion>(Query::table('promotions')->orderBy('code')
             ->with(products: PromotionRelation::Products
                 ->where('unit_cents', '<=', $maxPrice)
                 ->wherePivot('minimum_quantity', '>=', 1)->wherePivot('minimum_quantity', '<=', $quantity)
-                ->orderBy('unit_cents')->orderByPivot('minimum_quantity'), maxRows: 400), maxRows: 100);
+                ->orderBy('unit_cents')->orderByPivot('minimum_quantity'), maxRows: 400), maxRows: 100)?;
+        return Ok(($rows, null));
     }
-    return $tx->all<Promotion>(Query::table('promotions')->orderBy('code')
-        ->with(products: PromotionRelation::Products, maxRows: 400), maxRows: 100);
+    $rows = $tx->all<Promotion>(Query::table('promotions')->orderBy('code')
+        ->with(products: PromotionRelation::Products, maxRows: 400), maxRows: 100)?;
+    return Ok(($rows, null));
 });
-($promotions, $error) = match ($result) {
-    Ok($rows) => ($rows, ''),
-    Err(ReadTransactionFailure::Busy) => ([], "Catalog database busy.\n"),
-    Err(ReadTransactionFailure::Read($reason)) => ([], match ($reason == SqliteFailure::TooManyRows) {
-        true => "Catalog exceeds 100 promotions or 400 memberships.\n",
+$limit = match ($paged) {
+    true => "Page exceeds 200 memberships.\n",
+    false => "Catalog exceeds 100 promotions or 400 memberships.\n",
+};
+($report, $error) = match ($result) {
+    Ok($data) => ($data, ''),
+    Err(ReadTransactionFailure::Busy) => (([], null), "Catalog database busy.\n"),
+    Err(ReadTransactionFailure::Read($reason)) => (([], null), match ($reason == SqliteFailure::TooManyRows) {
+        true => $limit,
         false => "Could not read promotions.\n",
     }),
-    Err($failure) => ([], "Could not read promotions.\n"),
+    Err($failure) => (([], null), "Could not read promotions.\n"),
 };
 if (!$error->isEmpty()) {
     Stderr::write($error);
     return ExitStatus::Failure;
 }
+($promotions, $resume) = $report;
 if ($promotions->isEmpty()) {
     if ($matching) { echo "No matching promotions.\n"; }
     else { echo "No promotions.\n"; }
@@ -140,6 +171,10 @@ foreach ($promotions as $promotion) {
         false => $product->sku,
     });
     $list = match ($skus->isEmpty()) { true => 'none', false => $skus->join(', ') };
+    if ($paged) { echo "{$promotion->id} "; }
     echo "{$promotion->code}: {$list}\n";
+}
+if ($resume != null) {
+    echo match ($backward) { true => "Before: {$resume}\n", false => "After: {$resume}\n" };
 }
 return ExitStatus::Success;

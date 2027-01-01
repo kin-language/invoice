@@ -269,12 +269,25 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         # Once NEW qualifies, its missing product must fail the entire load unless filtered out.
         connection.execute(membership, (9, 'PEN'))
         check_thresholds(250, 2)
+        # NEW is only the lookahead on the first page. Its broken assignment fails the next page.
+        page = [*requirements, '250', '3']
+        first = f'2 STUDY: PEN (min 3)\n7 WELCOME: {boundary} (min 1), 1 (min 1), PEN (min 1), 01 (min 2)\n'
+        assert subprocess.check_output([*page, '--page'], text=True) == first + 'After: 7\n'
+        broken = subprocess.run([*page, '--after', '7'], capture_output=True)
+        assert broken.returncode == 1 and not broken.stdout and broken.stderr == failed.stderr
         mixed = subprocess.run([*matching, '250', '2'], capture_output=True)
         assert mixed.returncode == 1 and not mixed.stdout and mixed.stderr == failed.stderr
         connection.execute("UPDATE promotion_products SET minimum_quantity = 3 WHERE sku = 'MISSING'")
         check_thresholds(250, 2)
         assert subprocess.check_output([*matching, '250', '2'], text=True) == 'NEW: PEN\n' + welcome
         connection.execute("DELETE FROM promotion_products WHERE sku = 'MISSING'")
+        assert subprocess.check_output([*page, '--after', '7'], text=True) == '9 NEW: PEN (min 1)\n'
+        assert subprocess.check_output([*page, '--before', '9'], text=True) == first
+        assert subprocess.check_output([*requirements, '250', '2', '--page'], text=True) == (
+            first.split('\n', 1)[1] + '9 NEW: PEN (min 1)\n')
+        for args in [('--before',), ('--after', 'x'), ('--before', '0'), ('--page', '7')]:
+            invalid = subprocess.run([*page, *args], capture_output=True)
+            assert invalid.returncode == 2 and not invalid.stdout
         for args in [('250',), ('-1', '1'), ('250', '0'), ('250', '1.5')]:
             invalid = subprocess.run([*eligible, *args], capture_output=True)
             assert invalid.returncode == 2 and not invalid.stdout
@@ -291,10 +304,19 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         assert subprocess.check_output(promotions, text=True) == ''.join(
             f'{code}: {shared}\n' for code in ('MEMBER', 'NEW', 'STUDY', 'WELCOME'))
         connection.execute(membership, (5, 'ONE-MORE'))
+        page = [*requirements, '1299', '1']
+        overflow = subprocess.run([*page, '--page'], capture_output=True)
+        assert overflow.returncode == 1 and not overflow.stdout and overflow.stderr == b'Page exceeds 200 memberships.\n'
         failed = subprocess.run(promotions, capture_output=True)
         assert failed.returncode == 1 and not failed.stdout
         assert failed.stderr == b'Catalog exceeds 100 promotions or 400 memberships.\n'
         connection.execute("UPDATE promotion_products SET minimum_quantity = 2 WHERE sku = 'ONE-MORE'")
+        products = ', '.join(f'{sku} (min 1)' for sku, in connection.execute(
+            "SELECT sku FROM products WHERE sku != 'ONE-MORE' ORDER BY unit_cents, sku"))
+        assert subprocess.check_output([*page, '--page'], text=True) == (
+            f'2 STUDY: {products}\n5 MEMBER: {products}\nAfter: 5\n')
+        assert subprocess.check_output([*page, '--before', '9'], text=True) == (
+            f'5 MEMBER: {products}\n7 WELCOME: {products}\nBefore: 5\n')
         matches = connection.execute('''
             SELECT p.code, i.sku FROM promotions p CROSS JOIN products i
             WHERE i.sku != 'ONE-MORE' ORDER BY p.code, i.unit_cents, i.sku
