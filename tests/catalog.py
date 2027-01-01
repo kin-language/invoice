@@ -217,6 +217,7 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
                                             (7, '1'), (7, '01'), (7, boundary)])
         change = ['./build/promotion-membership', f'--allow-sqlite-write=catalog={db}', '--']
         attach = [*change, 'attach', '2', 'PEN', '3']
+        set_minimum = [*change, 'set-minimum', '2', 'PEN']
         detach = [*change, 'detach', '2', 'PEN']
         snapshot = 'SELECT promotion_id, sku, minimum_quantity FROM promotion_products ORDER BY promotion_id, sku'
         original = connection.execute(snapshot).fetchall()
@@ -226,12 +227,18 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
             assert conflict.returncode == 1 and not conflict.stdout
             assert conflict.stderr == b'Check the promotion, product and existing membership.\n'
         for args in [('detach', '2'), ('detach', '2', 'PEN', '3'), ('detach', '2', boundary + 'x'),
+                     ('set-minimum', '2', 'PEN'), ('set-minimum', '2', 'PEN', '0'), ('unknown', '2', 'PEN', '4'),
                      ('attach', '2', 'PEN', '0'), ('attach', '2', 'PEN', '1000001')]:
             invalid = subprocess.run([*change, *args], capture_output=True)
             assert invalid.returncode == 2 and not invalid.stdout
         assert connection.execute(snapshot).fetchall() == sorted(original + [(2, 'PEN', 3)])
+        assert subprocess.check_output([*set_minimum, '5']) == b'Memberships matched: 1\n'
+        assert connection.execute(snapshot).fetchall() == sorted(original + [(2, 'PEN', 5)])
+        assert subprocess.check_output([*set_minimum, '5']) == b'Memberships matched: 1\n'
+        assert connection.execute(snapshot).fetchall() == sorted(original + [(2, 'PEN', 5)])
         assert subprocess.check_output(detach) == b'Memberships changed: 1\n'
         assert subprocess.check_output(detach) == b'Memberships changed: 0\n'
+        assert subprocess.check_output([*set_minimum, '5']) == b'Memberships matched: 0\n'
         assert connection.execute(snapshot).fetchall() == original
         assert subprocess.check_output(attach) == b'Memberships changed: 1\n'
         sync = ['./build/sync-promotion', change[1], '--allow-sqlite-transaction-read=catalog', '--']

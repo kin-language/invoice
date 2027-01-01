@@ -433,16 +433,19 @@ The fixture applies the [catalog migration](database/migrations/catalog/0001_cre
 
 `join(QuoteLineRelation::Product)` follows the `#[BelongsTo]` relationship from `quote_lines.sku` to `products.sku`. Two lines for `PEN` share a price but keep their own quantities and positions. The command reads up to 1,000 lines in line ID order with one `--allow-sqlite-live-read=catalog=PATH` grant. Run `kin permissions bin/catalog-quote.kin` to see the relationship and both columns.
 
-## Add or remove one product from a promotion
+## Manage one product in a promotion
 
-[promotion-membership](bin/promotion-membership.kin) takes a write grant for a migrated catalog. On a disposable copy where promotion `2` and product `PEN` exist but are not yet linked, attach the product with a minimum of three units, then remove that pair:
+[promotion-membership](bin/promotion-membership.kin) takes a write grant for a migrated catalog. On a disposable copy where promotion `2` and product `PEN` exist but are not yet linked, attach the product, raise its minimum from three to five units, then remove that pair:
 
 ```sh
 ./build/promotion-membership --allow-sqlite-write=catalog=PATH -- attach 2 PEN 3
+./build/promotion-membership --allow-sqlite-write=catalog=PATH -- set-minimum 2 PEN 5
 ./build/promotion-membership --allow-sqlite-write=catalog=PATH -- detach 2 PEN
 ```
 
-`attach` accepts a positive promotion ID, a case-sensitive SKU (1 to 32 UTF-8 bytes) and a minimum quantity from 1 to 1000000. It rejects duplicate pairs and missing products or promotions. `detach` reports zero changes if the pair is absent. Both use `maxChanges: 1` and leave other memberships alone. The read-only reports below use the same [relationship](src/Catalog/PromotionRelation.kin) and [assignment](src/Catalog/Assignment.kin) without a write grant.
+`attach` and `set-minimum` accept a positive promotion ID, a case-sensitive SKU (1 to 32 UTF-8 bytes) and a minimum quantity from 1 to 1000000. `attach` rejects duplicate pairs and missing products or promotions. `detach` reports zero changes if the pair is absent.
+
+`set-minimum` uses `updateExistingPivot()` and reports **memberships matched**. Repeating the same minimum returns 1. A missing pair returns 0 without creating a membership. All three operations use `maxChanges: 1` and leave other memberships alone. The read-only reports below use the same [relationship](src/Catalog/PromotionRelation.kin) and [assignment](src/Catalog/Assignment.kin) without a write grant.
 
 ## Replace a promotion’s complete product list
 
