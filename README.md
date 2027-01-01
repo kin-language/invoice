@@ -461,6 +461,16 @@ The 400-line limit counts matching lines across all products. With 200 multi-uni
 
 Only products count toward the 100-row limit. The fixture compares all three reports with a SQLite `LEFT JOIN` and checks that 100 products with 1,000 quote lines succeed. A 101st product fails before any output.
 
+### Rank products by quoted demand
+
+```sh
+./build/catalog-usage --allow-sqlite-live-read=catalog=PATH --allow-sqlite-read-scope=catalog -- --demand
+```
+
+`--demand` applies `having('units', '>=', 2)` to the sum across quote lines. Two single-unit lines qualify even though neither appears in `--multi-unit`. Products with no lines have a null sum and drop out.
+
+The report sorts by units descending, then line count descending, then SKU in ascending binary order. In the fixture, `PAD` has two one-unit lines, so it ranks ahead of `01` and `1`, each with one two-unit line. Only matching products count toward the limit. More than 100 matches fail the report rather than returning the first 100.
+
 ### Read one page of quote lines by product
 
 Use `--page` to see the first two products with all their lines. Pass the last SKU to `--after` for the next page or the first SKU to `--before` for the preceding page. Both directions display SKUs in ascending order. The fixture starts with distinct SKUs `01` and `1`:

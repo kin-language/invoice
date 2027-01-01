@@ -18,6 +18,7 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
     usage = ['./build/catalog-usage', catalog[1], '--allow-sqlite-read-scope=catalog']
     counts = [*usage, '--', '--counts']
     units = [*usage, '--', '--units']
+    demand = [*usage, '--', '--demand']
     activity = [*usage, '--', '--flags']
     audit = ['./build/catalog-audit', *usage[1:]]
     assert subprocess.check_output(audit) == b''
@@ -162,3 +163,21 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         for command in (counts, units, activity):
             failed = subprocess.run(command, capture_output=True)
             assert failed.returncode == 1 and not failed.stdout and failed.stderr == b'Catalog exceeds 100 products.\n'
+
+        # Of 101 products, only matches consume the limit. Break ties by line count, then SKU.
+        connection.execute('DELETE FROM quote_lines')
+        connection.execute(line, ('Q-016', 'BOOK', 1))
+        assert subprocess.check_output(demand) == b'No products with at least two quoted units.\n'
+        connection.executemany(line, [('Q-017', '1', 2), ('Q-018', '01', 2), ('Q-019', 'PAD', 1),
+                                      ('Q-020', 'PAD', 1), ('Q-021', 'pen', 3)])
+        ranked = connection.execute('''
+            SELECT p.sku, COUNT(l.id), SUM(l.quantity)
+            FROM products p LEFT JOIN quote_lines l ON l.sku = p.sku
+            GROUP BY p.sku HAVING SUM(l.quantity) >= 2
+            ORDER BY SUM(l.quantity) DESC, COUNT(l.id) DESC, p.sku
+        ''')
+        assert subprocess.check_output(demand, text=True) == ''.join(
+            f'{sku}: lines={n}, units={qty}\n' for sku, n, qty in ranked)
+        connection.execute("INSERT INTO quote_lines (quote_number, sku, quantity) SELECT 'Q-022', sku, 2 FROM products")
+        failed = subprocess.run(demand, capture_output=True)
+        assert failed.returncode == 1 and not failed.stdout and failed.stderr == b'Catalog exceeds 100 products.\n'

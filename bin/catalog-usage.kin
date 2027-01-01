@@ -37,6 +37,12 @@ enum ProductRelation
     public String $sku;
     public Int $lines;
     public ?Int $units;
+
+    public function summary(): String
+    {
+        $units = match ($this->units) { Int $value => "{$value}", null => 'none' };
+        return "{$this->sku}: lines={$this->lines}, units={$units}";
+    }
 }
 
 #[Row] #[Record] final class ProductFlags
@@ -50,6 +56,7 @@ enum SummaryMode: String
 {
     case Counts = '--counts';
     case Units = '--units';
+    case Demand = '--demand';
     case Flags = '--flags';
 }
 
@@ -72,10 +79,15 @@ if ($report != null && $args->count() == 1) {
         SummaryMode::Units => match (Sqlite::liveAll<ProductUnits>('catalog', Query::table('products')->orderBy('sku')
             ->withAggregate(lines: ProductRelation::Lines->count(),
                 units: ProductRelation::Lines->sum('quantity')), maxRows: 100)) {
-            Ok($rows) => Ok($rows->map(fn ($row) {
-                $units = match ($row->units) { Int $value => "{$value}", null => 'none' };
-                return "{$row->sku}: lines={$row->lines}, units={$units}";
-            })),
+            Ok($rows) => Ok($rows->map(fn ($row) => $row->summary())),
+            Err($failure) => Err($failure),
+        },
+        SummaryMode::Demand => match (Sqlite::liveAll<ProductUnits>('catalog', Query::table('products')
+            ->withAggregate(lines: ProductRelation::Lines->count(),
+                units: ProductRelation::Lines->sum('quantity'))
+            ->having('units', '>=', 2)
+            ->orderByDesc('units')->orderByDesc('lines')->orderBy('sku'), maxRows: 100)) {
+            Ok($rows) => Ok($rows->map(fn ($row) => $row->summary())),
             Err($failure) => Err($failure),
         },
         SummaryMode::Counts => match (Sqlite::liveAll<LineCounts>('catalog', Query::table('products')->orderBy('sku')
@@ -97,7 +109,12 @@ if ($report != null && $args->count() == 1) {
         Stderr::write($failureMessage);
         return ExitStatus::Failure;
     }
-    if ($stats->isEmpty()) { echo "No products.\n"; }
+    if ($stats->isEmpty()) {
+        echo match ($report == SummaryMode::Demand) {
+            true => "No products with at least two quoted units.\n",
+            false => "No products.\n",
+        };
+    }
     foreach ($stats as $stat) { echo "{$stat}\n"; }
     return ExitStatus::Success;
 }
@@ -107,7 +124,7 @@ $backward = $mode == '--before';
 $paged = $args == ['--page'] || (($backward || $mode == '--after') && $args->count() == 2);
 if ((!$args->isEmpty() && !$multiUnit && !$paged) ||
     ($anchor != null && ($anchor->isEmpty() || $anchor->byteLength() > 32))) {
-    Stderr::write("Usage: catalog-usage --allow-sqlite-live-read=catalog=PATH --allow-sqlite-read-scope=catalog [-- --counts|--units|--flags|--multi-unit|--page|--after SKU|--before SKU]\n");
+    Stderr::write("Usage: catalog-usage --allow-sqlite-live-read=catalog=PATH --allow-sqlite-read-scope=catalog [-- --counts|--units|--demand|--flags|--multi-unit|--page|--after SKU|--before SKU]\n");
     return ExitStatus::Usage;
 }
 $result = Sqlite::readTransaction<(List<ProductUsage>, ?String), String>('catalog', fn ($tx) {
