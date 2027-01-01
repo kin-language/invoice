@@ -1,3 +1,4 @@
+use Kin\Cli\Args;
 use Kin\Cli\ExitStatus;
 use Kin\Database\Query;
 use Kin\Database\ReadTransactionFailure;
@@ -23,8 +24,19 @@ enum ProductRelation
     public List<QuotedQuantity> $lines;
 }
 
-#[Effects(Effect::SqliteLiveRead, Effect::SqliteReadScope, Effect::Stdout, Effect::Stderr)]
+#[Effects(Effect::Args, Effect::SqliteLiveRead, Effect::SqliteReadScope, Effect::Stdout, Effect::Stderr)]
+$args = Args::all();
+$multiUnit = $args == ['--multi-unit'];
+if (!$args->isEmpty() && !$multiUnit) {
+    Stderr::write("Usage: catalog-usage --allow-sqlite-live-read=catalog=PATH --allow-sqlite-read-scope=catalog [-- --multi-unit]\n");
+    return ExitStatus::Usage;
+}
 $result = Sqlite::readTransaction<List<ProductUsage>, String>('catalog', fn ($tx) {
+    if ($multiUnit) {
+        return $tx->all<ProductUsage>(Query::table('products')->orderBy('sku')
+            ->with(lines: ProductRelation::Lines->where('quantity', '>=', 2)->orderByDesc('quantity'),
+                maxRows: 400), maxRows: 100);
+    }
     return $tx->all<ProductUsage>(Query::table('products')->orderBy('sku')
         ->with(lines: ProductRelation::Lines, maxRows: 400), maxRows: 100);
 });

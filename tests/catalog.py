@@ -72,12 +72,23 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
             'PEN: Q-009 × 4, Q-001 × 2, Q-001 × 1\n'
             f'{boundary}: Q-002 × 1\npen: Q-001 × 3\n')
 
+        multi = [*usage, '--', '--multi-unit']
+        connection.executemany(line, [('Q-008', 'PEN', 5), ('Q-003', 'PEN', 4)])
+        assert subprocess.check_output(multi, text=True) == (
+            '01: none\n1: none\nBOOK: none\nPAD: none\n'
+            'PEN: Q-008 × 5, Q-009 × 4, Q-003 × 4, Q-001 × 2\n'
+            f'{boundary}: none\npen: Q-001 × 3\n')
+
         # Each SKU stays below 400. Only the combined count exceeds the cap.
         connection.execute('DELETE FROM quote_lines')
-        connection.executemany(line, [('Q-010', '01', 1), ('Q-011', '1', 2)] * 200)
+        connection.executemany(line, [('Q-010', '01', 3), ('Q-011', '1', 2)] * 200)
         full = subprocess.check_output(usage, text=True)
-        assert full.count('Q-010 × 1') == full.count('Q-011 × 2') == 200
+        assert full.count('Q-010 × 3') == full.count('Q-011 × 2') == 200
         connection.execute(line, ('Q-012', 'BOOK', 1))
         overflow = subprocess.run(usage, capture_output=True)
         assert overflow.returncode == 1 and not overflow.stdout
         assert overflow.stderr == b'Catalog exceeds 100 products or 400 quote lines.\n'
+        assert subprocess.check_output(multi, text=True) == full
+        connection.execute("UPDATE quote_lines SET quantity = 2 WHERE sku = 'BOOK'")
+        matched = subprocess.run(multi, capture_output=True)
+        assert matched.returncode == 1 and not matched.stdout and matched.stderr == overflow.stderr

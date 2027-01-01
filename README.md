@@ -431,15 +431,18 @@ The fixture applies the [catalog migration](database/migrations/catalog/0001_cre
 
 ## See which quotes use each product
 
-[catalog-usage](bin/catalog-usage.kin) lists each SKU once, including products with no quote lines. It reads every quote in the catalog, so use it only when the caller can see them all.
+[catalog-usage](bin/catalog-usage.kin) lists each SKU once, including products with no matching quote lines. Use it only when the caller can see all quotes in the catalog.
 
 ```sh
 ./build/catalog-usage --allow-sqlite-live-read=catalog=PATH --allow-sqlite-read-scope=catalog
+./build/catalog-usage --allow-sqlite-live-read=catalog=PATH --allow-sqlite-read-scope=catalog -- --multi-unit
 ```
 
 Inside `readTransaction`, `with(lines: ProductRelation::Lines, maxRows: 400)` follows the `HasMany` relationship back from products to quote lines. Kin reads up to 100 products in SKU order, then loads their lines in one query in the same snapshot. Each list follows ascending line ID, even when quote numbers sort differently. For example, the fixture prints `PEN: Q-009 × 4, Q-001 × 2, Q-001 × 1`.
 
-The 400-line limit applies across all products. With 200 lines each for `01` and `1`, adding one line for `BOOK` makes the command exit with status 1 and no partial output. Run `kin permissions bin/catalog-usage.kin` to see both queries and their limits.
+`--multi-unit` applies `where('quantity', '>=', 2)->orderByDesc('quantity')` to the related lines. Each product shows its largest quantities first, with ties in ascending line ID order. A product with only single-unit lines still appears as `none`.
+
+The 400-line limit counts matching lines across all products. With 200 multi-unit lines each for `01` and `1`, a single-unit line for `BOOK` puts only the unfiltered report over the limit. Raising that line to two units makes both commands exit with status 1 and no partial output. Run `kin permissions bin/catalog-usage.kin` to inspect the filters, ordering and limits.
 
 ## Browse the catalog by SKU or price
 
