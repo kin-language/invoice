@@ -364,7 +364,9 @@ Only SKUs use `#[TrimAscii]` and `#[UpperAscii]`. The form decodes `+` as a spac
 
 `#[Count(min: 1, max: 6)]` reserves 12 fields for `List<LineInput>` and leaves four for the two addresses. Number rows consecutively from zero. Fields can arrive in any order. A gap reports `sparse_list` on `items`; an invalid quantity points to its row, such as `items[1][quantity]`.
 
-`Option<Address>` becomes `None` only when the whole shipping section is absent. Appending `&shipping[city]=` gives `empty_value` for `shipping[city]` and `missing` for `shipping[postalCode]`. The command exits with status 1 and prints the field codes from `FormFeedback::errorsOnly()` to stderr without keeping submitted values. Both records are strict: `shipping.city`, `shipping[0]` and unknown fields are rejected.
+`Option<Address>` becomes `None` only when the whole shipping section is absent. Appending `&shipping[city]=` gives `empty_value` for `shipping[city]` and `missing` for `shipping[postalCode]`. The command exits with status 1 and prints only the field codes to stderr, without keeping submitted values.
+
+`ValidationErrors::collect($fields->validate<Checkout>())` returns the typed order or distinguishes field errors, unexpected fields and configuration failures. Strict validation rejects `shipping.city`, `shipping[0]` and unknown fields with `Invalid checkout fields.`
 
 ## Pipe in an invoice
 
@@ -948,6 +950,8 @@ Run `kin bindings bin/invoice.kin` to see the `review` group that Kin supplies t
 The [weekly settlement report](src/Billing/Settlement.kin) reads a newest-first processor export for the four credited payments. `#[JsonName]` maps `settled_on` and `amount_cents` to Kin fields. Only `Settlement` opts into `#[AllowExtraFields]` to skip processor metadata such as `method`; invoice imports stay strict.
 
 The processor owns the optional `receipt` object or array. `JsonSubtree` preserves up to 1 MiB per receipt, including whitespace, key order, escapes and number spelling. The report prints the sample receipt verbatim after the weekly totals. It uses only the integer `amount_cents` (0 to 999,999,999) for arithmetic, never the receipt's `9.650e0`.
+
+The report checks `any()` before `every()` so an empty export shows `Receipts: none`. One of the four sample payments has a receipt, so coverage is `partial`. Coverage is `complete` when every payment in a nonempty export has a receipt.
 
 The report sorts the ISO dates and groups them by Monday with `startOfWeek()`. February 29, March 1 and Sunday March 3 contribute 2,897 cents to the week of February 26. Monday March 4 starts a new week with 965 cents. Together they account for all 3,862 cents.
 

@@ -25,6 +25,13 @@ final class Settlement
         foreach ($weeks as $week => $cents) {
             $report = $report . row("Week of {$week}", $cents);
         }
+        if (!$payments->any(fn ($payment) => $payment->receipt != null)) {
+            return Ok($report . "Receipts: none\n");
+        }
+        $report = $report . match ($payments->every(fn ($payment) => $payment->receipt != null)) {
+            true => "Receipts: complete\n",
+            false => "Receipts: partial\n",
+        };
         foreach ($payments as $payment) {
             $receipt = $payment->receipt;
             if ($receipt != null) {

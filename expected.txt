@@ -61,6 +61,7 @@ Status history: 1 -> 2 (settled)
 INV-007 settlements by week
 Week of 2024-02-26: 2897 cents
 Week of 2024-03-04: 965 cents
+Receipts: partial
 Receipt for 2024-03-04: { "reference": "card-\u0037", "amount": 9.650e0 }
 
 Other scenarios

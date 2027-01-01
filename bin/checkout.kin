@@ -4,8 +4,9 @@ use App\Billing\PublicPrices;
 use App\Billing\UnitPrice;
 use Kin\Cli\ExitStatus;
 use Kin\Http\Fields;
-use Kin\Http\FormFeedback;
 use Kin\Http\Query;
+use Kin\Http\ValidationErrors;
+use Kin\Http\ValidationFailure;
 use Kin\IO\Stderr;
 use Kin\IO\Stdin;
 use function App\Billing\row;
@@ -53,15 +54,14 @@ function priceOrder(Checkout $order): Result<Invoice, String>
 #[Pure]
 function checkout(Fields $fields): Result<Invoice, String>
 {
-    return match ($fields->validate<Checkout>()) {
+    return match (ValidationErrors::collect($fields->validate<Checkout>())) {
         Ok($order) => priceOrder($order),
-        Err($errors) => match (FormFeedback::errorsOnly($errors)) {
-            Ok($feedback) => match (Json::encode($feedback->errors)) {
-                Ok($json) => Err($json),
-                Err($failure) => Err('Invalid checkout fields.'),
-            },
+        Err(ValidationFailure::Invalid($details)) => match (Json::encode($details->errors)) {
+            Ok($json) => Err($json),
             Err($failure) => Err('Invalid checkout fields.'),
         },
+        Err(ValidationFailure::UnexpectedFields) => Err('Invalid checkout fields.'),
+        Err(ValidationFailure::Configuration($reason)) => Err('Invalid checkout configuration.'),
     };
 }
 
