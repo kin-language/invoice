@@ -447,9 +447,19 @@ The fixture applies the [catalog migration](database/migrations/catalog/0001_cre
 
 `set-minimum` uses `updateExistingPivot()` and reports **memberships matched**. Repeating the same minimum returns 1. A missing pair returns 0 without creating a membership. All three operations use `maxChanges: 1` and leave other memberships alone. The read-only reports below use the same [relationship](src/Catalog/PromotionRelation.kin) and [assignment](src/Catalog/Assignment.kin) without a write grant.
 
+## Add products without removing existing memberships
+
+Append `--add-only` to [sync-promotion](bin/sync-promotion.kin) when you have only the SKUs to add. **Without this flag, the command replaces the entire list.**
+
+```sh
+./build/sync-promotion --allow-sqlite-write=catalog=PATH --allow-sqlite-transaction-read=catalog -- 2 '["PEN","PAD"]' --add-only
+```
+
+In the fixture, `syncWithoutDetaching()` adds `PAD` with a minimum of one, keeps `PEN` at three and leaves `BOOK` in the promotion even though it was omitted. A repeat reports zero attachments and zero detachments. The command accepts 1 to 100 distinct existing SKUs and checks only the requested pairs, so the promotion can already have more than 100 members.
+
 ## Replace a promotion’s complete product list
 
-Use [sync-promotion](bin/sync-promotion.kin) only when you know the full set of SKUs that should belong to one promotion. **Omitting a SKU removes its membership.** Never use a page or a filtered report as the input.
+Use the default mode only when you know the full set of SKUs that should belong to one promotion. **Omitting a SKU removes its membership.** Never use a page or a filtered report as the input.
 
 ```sh
 ./build/sync-promotion --allow-sqlite-write=catalog=PATH --allow-sqlite-transaction-read=catalog -- 2 '["PEN","pen","PAD"]'

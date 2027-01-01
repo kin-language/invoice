@@ -15,11 +15,15 @@ List<String> $skus = match (Json::decode<List<String>>($args[1] ?? '[]')) {
     Ok($items) => $items,
     Err($failure) => [],
 };
-if ($args->count() != 2 || $id < 1 || $skus->isEmpty() || $skus->count() > 100) {
-    Stderr::write("Expected PROMOTION_ID and a complete JSON array of 1 to 100 distinct SKUs.\n");
+$addOnly = $args->count() == 3 && ($args[2] ?? '') == '--add-only';
+if ((!$addOnly && $args->count() != 2) || $id < 1 || $skus->isEmpty() || $skus->count() > 100) {
+    Stderr::write("Expected PROMOTION_ID and a JSON array of 1 to 100 distinct SKUs. Append --add-only to keep omitted products.\n");
     return ExitStatus::Usage;
 }
 $result = Sqlite::transaction<SyncResult, String>('catalog', fn ($tx) {
+    if ($addOnly) {
+        return $tx->syncWithoutDetaching(PromotionRelation::Products, parent: $id, targets: $skus);
+    }
     return $tx->sync(PromotionRelation::Products, parent: $id, targets: $skus, maxCurrent: 100);
 }, maxChanges: 200);
 ($ok, $message) = match ($result) {

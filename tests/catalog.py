@@ -260,6 +260,17 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         assert connection.execute(snapshot).fetchall() == [(2, 'PAD', 1), (2, 'PEN', 3), (2, 'pen', 1)] + others
         assert subprocess.check_output([*study, '["PEN","BOOK"]']) == b'Attached: 1\nDetached: 2\n'
         assert connection.execute(snapshot).fetchall() == sorted(original + [(2, 'PEN', 3)])
+        # Add PAD while retaining PEN's minimum and the omitted BOOK membership.
+        for targets in ['[]', '["PAD","PAD"]', '["PAD","MISSING"]']:
+            rejected = subprocess.run([*study, targets, '--add-only'], capture_output=True)
+            assert rejected.returncode != 0 and not rejected.stdout
+            assert connection.execute(snapshot).fetchall() == sorted(original + [(2, 'PEN', 3)])
+        typo = subprocess.run([*study, '["PAD"]', '--add'], capture_output=True)
+        assert typo.returncode == 2 and not typo.stdout
+        assert subprocess.check_output([*study, '["PEN","PAD"]', '--add-only']) == b'Attached: 1\nDetached: 0\n'
+        assert subprocess.check_output([*study, '["PAD","PEN"]', '--add-only']) == b'Attached: 0\nDetached: 0\n'
+        assert connection.execute(snapshot).fetchall() == sorted(original + [(2, 'PEN', 3), (2, 'PAD', 1)])
+        assert subprocess.check_output([*change, 'detach', '2', 'PAD']) == b'Memberships changed: 1\n'
         memberships = connection.execute('''
             SELECT p.code, i.sku FROM promotions p
             LEFT JOIN promotion_products m ON m.promotion_id = p.id
@@ -381,6 +392,10 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         check_thresholds(1299, 999999)
         replacement = [f'NEW-{i:02}' for i in range(100)]
         connection.executemany(product, [(sku, 250) for sku in replacement])
+        # The additive path checks requested pairs only, even above the full-sync limit.
+        assert subprocess.check_output([*sync, '5', json.dumps(replacement), '--add-only']) == b'Attached: 100\nDetached: 0\n'
+        assert subprocess.check_output([*sync, '5', '["NEW-99","PEN"]', '--add-only']) == b'Attached: 0\nDetached: 0\n'
+        assert connection.execute('SELECT COUNT(*) FROM promotion_products WHERE promotion_id = 5').fetchone() == (201,)
         assert subprocess.check_output([*study, json.dumps(replacement)]) == b'Attached: 100\nDetached: 100\n'
         assert [row for row in connection.execute(snapshot) if row[0] == 2] == [(2, sku, 1) for sku in replacement]
         connection.executemany('INSERT INTO promotions (code) VALUES (?)', [(f'EXTRA{i}',) for i in range(97)])
