@@ -73,3 +73,18 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         b'DRAFT-003: 25 cents\nDRAFT-007: 0 cents\n\n'
         b'DRAFT-002: 50 cents\nDRAFT-004: 25 cents\n\n'
         b'DRAFT-006: 50 cents\nDRAFT-005: 50 cents\n')
+
+    # A past zero counts even if the current discount is positive. A new zero does not.
+    with closing(sqlite3.connect(snapshot)) as copy:
+        copy.executescript('''
+            INSERT INTO discount_adjustments (draft_id, revision, discount_cents)
+            VALUES (2, 2, 0), (2, 3, 50), (1, 4, 25);
+        ''')
+        history = copy.execute('''
+            SELECT d.id, d.discount_cents, COUNT(a.revision), MAX(a.discount_cents = 0)
+            FROM drafts d LEFT JOIN discount_adjustments a ON a.draft_id = d.id
+            GROUP BY d.id ORDER BY d.discount_cents DESC, d.id
+        ''').fetchall()
+    assert subprocess.check_output([*report, '--', '--history'], text=True, timeout=10) == ''.join(
+        f'Draft {key}: {cents} cents, changes={changes}, cleared={"yes" if cleared else "no"}\n'
+        for key, cents, changes, cleared in history)

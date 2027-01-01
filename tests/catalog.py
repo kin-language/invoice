@@ -18,6 +18,7 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
     usage = ['./build/catalog-usage', catalog[1], '--allow-sqlite-read-scope=catalog']
     counts = [*usage, '--', '--counts']
     units = [*usage, '--', '--units']
+    activity = [*usage, '--', '--flags']
     audit = ['./build/catalog-audit', *usage[1:]]
     assert subprocess.check_output(audit) == b''
     assert subprocess.check_output(usage) == b'No products.\n'
@@ -104,6 +105,9 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         assert subprocess.check_output(units, text=True) == ''.join(
             f'{sku}: lines={total}, units={quantity if quantity is not None else "none"}\n'
             for sku, total, _, quantity in totals)
+        assert subprocess.check_output(activity, text=True) == ''.join(
+            f'{sku}: single={"yes" if total > multi_unit else "no"}, multi={"yes" if multi_unit else "no"}\n'
+            for sku, total, multi_unit, _ in totals)
 
         # Two PEN lines on Q-001 have different quantities and independent discounts.
         discount = 'INSERT INTO line_discounts (line_id, cents) VALUES (?, ?)'
@@ -155,6 +159,6 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         quantities = subprocess.check_output(units, text=True).splitlines()
         assert len(quantities) == 100 and quantities[0] == '01: lines=500, units=1797'
         connection.execute(product, ('ONE-MORE', 1))
-        for command in (counts, units):
+        for command in (counts, units, activity):
             failed = subprocess.run(command, capture_output=True)
             assert failed.returncode == 1 and not failed.stdout and failed.stderr == b'Catalog exceeds 100 products.\n'

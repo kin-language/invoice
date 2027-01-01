@@ -5,6 +5,20 @@ use Kin\Database\Query;
 use Kin\Database\Sqlite;
 use Kin\IO\Stderr;
 
+enum DraftRelation
+{
+    #[HasMany('drafts.id', 'discount_adjustments.draft_id')]
+    case Adjustments;
+}
+
+#[Row] #[Record] final class DraftHistory
+{
+    public Int $id;
+    public Int $discount_cents;
+    public Int $changes;
+    public Bool $cleared;
+}
+
 #[Row] #[Record] final class DraftDiscount
 {
     public Int $id;
@@ -15,11 +29,37 @@ use Kin\IO\Stderr;
 #[Effects(Effect::Args, Effect::SqliteRead, Effect::Stdout, Effect::Stderr)]
 $args = Args::all();
 $backward = $args == ['--backward'];
-if (!$args->isEmpty() && !$backward) {
-    Stderr::write("Usage: draft-discounts --allow-sqlite-read=drafts=PATH [-- --backward]\n");
+$history = $args == ['--history'];
+if (!$args->isEmpty() && !$backward && !$history) {
+    Stderr::write("Usage: draft-discounts --allow-sqlite-read=drafts=PATH [-- --backward|--history]\n");
     return ExitStatus::Usage;
 }
 ?Cursor<Int> $cursor = null;
+if ($history) {
+    while (true) {
+        $result = Sqlite::page<DraftHistory>('drafts',
+            Query::table('drafts')->orderByDesc('discount_cents')->orderBy('id')->withAggregate(
+                changes: DraftRelation::Adjustments->count(),
+                cleared: DraftRelation::Adjustments->where('discount_cents', 0)->exists()),
+            size: 2, after: $cursor);
+        ($rows, $next, $error) = match ($result) {
+            Ok($page) => ($page->items, $page->next, false),
+            Err($reason) => ([], null, true),
+        };
+        if ($error) {
+            Stderr::write("Could not read discount history.\n");
+            return ExitStatus::Failure;
+        }
+        if ($rows->isEmpty()) { echo "No drafts.\n"; }
+        foreach ($rows as $row) {
+            $cleared = match ($row->cleared) { true => 'yes', false => 'no' };
+            echo "Draft {$row->id}: {$row->discount_cents} cents, changes={$row->changes}, cleared={$cleared}\n";
+        }
+        $cursor = $next;
+        if ($cursor == null) { break; }
+    }
+    return ExitStatus::Success;
+}
 while (true) {
     ($items, $resume, $failed) = match ($backward) {
         true => match (Sqlite::page<DraftDiscount>(

@@ -450,13 +450,16 @@ The 400-line limit counts matching lines across all products. With 200 multi-uni
 ```sh
 ./build/catalog-usage --allow-sqlite-live-read=catalog=PATH --allow-sqlite-read-scope=catalog -- --counts
 ./build/catalog-usage --allow-sqlite-live-read=catalog=PATH --allow-sqlite-read-scope=catalog -- --units
+./build/catalog-usage --allow-sqlite-live-read=catalog=PATH --allow-sqlite-read-scope=catalog -- --flags
 ```
 
 `withCount` returns two counts per SKU in one SQLite statement. `total` counts every quote line and `multiUnit` counts lines with at least two units. The fixture prints `PEN: total=5, multi-unit=4` because two lines on the same quote count separately. An unused product prints `PAD: total=0, multi-unit=0`.
 
 `--units` uses `withAggregate` to pair the line count with the sum of `quantity`. The five PEN lines request 5, 4, 4, 2 and 1 units, so the report prints `PEN: lines=5, units=16`. For an unused product, `PAD: lines=0, units=none` preserves SQLite's null sum.
 
-Only products count toward the 100-row limit. The fixture compares both reports with a SQLite `LEFT JOIN` and checks that 100 products with 1,000 quote lines succeed. A 101st product fails before any output.
+`--flags` uses `withExists` to check for single-unit and multi-unit lines independently. `PEN: single=yes, multi=yes` means different lines match each condition. An unused SKU stays in the report with both flags set to `no`.
+
+Only products count toward the 100-row limit. The fixture compares all three reports with a SQLite `LEFT JOIN` and checks that 100 products with 1,000 quote lines succeed. A 101st product fails before any output.
 
 ### Read one page of quote lines by product
 
@@ -561,6 +564,8 @@ The [third drafts migration](database/migrations/drafts/0003_index_draft_discoun
 The fixture puts three 50-cent drafts across two pages. The first page ends at ID zero. Passing `$page->next` back to `Sqlite::page` as `after:` picks up the third 50-cent draft, then moves to the 25-cent drafts even though their IDs start below zero. The report stops when the cursor is null.
 
 Run `./build/draft-discounts --allow-sqlite-read=drafts=PATH -- --backward` to start at the end. The first call uses `before: null`. Each following call passes `$page->previous` as `before:` until it is null. A blank line separates pages. Within each page, discounts still descend and tied IDs ascend. With five drafts, you see rows 4–5, then 2–3, then 1.
+
+Run `./build/draft-discounts --allow-sqlite-read=drafts=PATH -- --history` to see how often each draft changed and whether an adjustment ever set its discount to zero. `withAggregate` pairs `count()` with a filtered `exists()`. For example, `Draft 2: 50 cents, changes=2, cleared=yes` records a reset followed by a new discount. A zero discount with no adjustments shows `cleared=no`. This report uses numeric IDs so Kin can page through the discount index with fixed-width rows.
 
 ## Edit a draft discount over loopback HTTPS
 
