@@ -1,6 +1,7 @@
 use App\Billing\PaymentInvoiceError;
 use App\Billing\PaymentReport;
 use App\Billing\Receipt;
+use Kin\Cli\Args;
 use Kin\Cli\ExitStatus;
 use Kin\Database\Query;
 use Kin\Database\ReadTransactionFailure;
@@ -20,17 +21,33 @@ use Kin\IO\Stderr;
     }
 }
 
-#[Effects(Effect::SqliteLiveRead, Effect::SqliteReadScope, Effect::Stdout, Effect::Stderr)]
+#[Effects(Effect::Args, Effect::SqliteLiveRead, Effect::SqliteReadScope, Effect::Stdout, Effect::Stderr)]
+$args = Args::all();
+if ($args->count() > 1) {
+    Stderr::write("Specify at most one receipt source.\n");
+    return ExitStatus::Usage;
+}
 $number = 'INV-001';
 $result = Sqlite::readTransaction<PaymentReport, String>('payments', fn ($tx) {
-    $lines = $tx->all<PaymentLine>(
-        Query::table('invoices')
-            ->leftJoin('receipts', 'invoices.id', 'receipts.invoice_id')
-            ->where('invoices.number', $number)
-            ->orderBy('receipts.reference')
-            ->select(paid: 'invoices.paid', reference: 'receipts.reference'),
-        maxRows: 100,
-    )?;
+    $lines = match ($args->first()) {
+        None => $tx->all<PaymentLine>(
+            Query::table('invoices')
+                ->leftJoin('receipts', 'invoices.id', 'receipts.invoice_id')
+                ->where('invoices.number', $number)
+                ->orderBy('receipts.reference')
+                ->select(paid: 'invoices.paid', reference: 'receipts.reference'),
+            maxRows: 100,
+        ),
+        Some($source) => $tx->all<PaymentLine>(
+            Query::table('invoices')
+                ->leftJoin('receipts', 'invoices.id', 'receipts.invoice_id')
+                ->onValue('receipts.source', $source)
+                ->where('invoices.number', $number)
+                ->orderBy('receipts.reference')
+                ->select(paid: 'invoices.paid', reference: 'receipts.reference'),
+            maxRows: 100,
+        ),
+    }?;
     ?Bool $paid = match ($lines->first()) { Some($line) => $line->paid == 1, None => null };
     if ($paid == null) { return Err(ReadTransactionFailure::Aborted("Invoice not found.\n")); }
     MutableList<Receipt> $receipts = [];

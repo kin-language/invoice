@@ -599,6 +599,14 @@ Each signature binds the route, direction, `samples.id.asc.v1` purpose and `publ
 
 [payment-report](bin/payment-report.kin) reads `INV-001` and up to 100 ordered receipt references in one `leftJoin` statement. The final `select` maps `invoices.paid` and `receipts.reference` to `PaymentLine`. An invoice without receipts yields one row with a null reference, so the report prints `Receipts: none`. A missing invoice yields no rows and the command reports `Invoice not found.`
 
+Pass one source after `--` to list only receipts from that source:
+
+```sh
+./build/payment-report --allow-sqlite-live-read=payments=PATH --allow-sqlite-read-scope=payments -- import
+```
+
+`onValue('receipts.source', $source)` adds the source check to the foreign-key join. If the invoice has only bank receipts, the import report still shows its payment status and `Receipts: none`. A `where` on the receipt source would hide the invoice. Omit the source to list all receipts.
+
 Run `kin permissions bin/payment-report.kin` and `kin permissions bin/record-payment.kin` to compare the left and inner joins. Each lists both tables and the keys declared by the [payments migration](database/migrations/payments/0001_create_payments.kin). Neither join needs a separate grant.
 
 The [payment fixture](#record-a-payment-and-receipt-together) supplies `--allow-sqlite-live-read=payments=PATH` to open the WAL database and `--allow-sqlite-read-scope=payments` to hold the snapshot. No writer grant is needed. While a payment is pending, the report shows `unpaid` and `Receipts: none`. After commit it prints:

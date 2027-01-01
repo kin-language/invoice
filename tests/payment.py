@@ -93,6 +93,14 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         ordered = subprocess.run(report, capture_output=True, check=True)
         assert ordered.stdout == b'INV-001: paid\nReceipts: PAY-000, PAY-001, PAY-003\n' and not ordered.stderr
 
+        imported = [*report, '--', 'import']
+        assert subprocess.check_output(imported) == b'INV-001: paid\nReceipts: none\n'
+        connection.execute("UPDATE receipts SET source = 'import' WHERE reference IN ('PAY-003', 'PAY-000')")
+        assert subprocess.check_output(imported) == b'INV-001: paid\nReceipts: PAY-000, PAY-003\n'
+        excess = subprocess.run([*imported, 'bank'], capture_output=True)
+        assert excess.returncode == 2 and not excess.stdout
+        assert excess.stderr == b'Specify at most one receipt source.\n'
+
         # The first 25-row page ends at ID zero. Paid IDs 17 and 42 fall on the next page.
         numbers = [f'INV-{n:03}' for n in range(199, 99, -1)]
         connection.executemany('INSERT INTO invoices (id, number, paid) VALUES (?, ?, 0)',
@@ -118,6 +126,7 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         assert excess.stderr == b'Specify at most 254 receipt sources.\n'
 
         connection.execute("UPDATE invoices SET number = 'INV-999' WHERE id = 17")
-        missing = subprocess.run(report, capture_output=True)
-        assert missing.returncode == 1 and not missing.stdout
-        assert missing.stderr == b'Invoice not found.\n'
+        for request in (report, imported):
+            missing = subprocess.run(request, capture_output=True)
+            assert missing.returncode == 1 and not missing.stdout
+            assert missing.stderr == b'Invoice not found.\n'
