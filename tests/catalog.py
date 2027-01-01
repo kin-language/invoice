@@ -1,3 +1,4 @@
+import json
 import os
 import sqlite3
 import subprocess
@@ -15,6 +16,8 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
     quote = ['./build/catalog-quote', f'--allow-sqlite-live-read=catalog={db}']
     catalog = ['./build/catalog', f'--allow-sqlite-live-read=catalog={db}']
     usage = ['./build/catalog-usage', catalog[1], '--allow-sqlite-read-scope=catalog']
+    audit = ['./build/catalog-audit', *usage[1:]]
+    assert subprocess.check_output(audit) == b''
     assert subprocess.check_output(usage) == b'No products.\n'
     assert subprocess.check_output(catalog, timeout=10) == b'No products.\n'
     with closing(sqlite3.connect(db, isolation_level=None)) as connection:
@@ -87,6 +90,24 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
             '01: none\n1: none\nBOOK: none\nPAD: none\n'
             'PEN: Q-008 × 5, Q-009 × 4, Q-003 × 4, Q-001 × 2\n'
             f'{boundary}: none\npen: Q-001 × 3\n')
+
+        # Two PEN lines on Q-001 have different quantities and independent discounts.
+        discount = 'INSERT INTO line_discounts (line_id, cents) VALUES (?, ?)'
+        connection.executemany(discount, [(2, 300), (5, 250), (2, 201)])
+        rows = [json.loads(row) for row in subprocess.check_output(audit).splitlines()]
+        assert [row['lineId'] for row in rows] == [3, -1, 2, 5, 6, 7, 1, 4]
+        assert rows[1]['discountCents'] == 0 and rows[1]['overDiscounted'] is False
+        assert rows[2] == dict(sku='PEN', quote='Q-001', lineId=2, grossCents=500,
+                               discountCents=501, overDiscounted=True)
+        assert rows[2]['overDiscounted'] is True and rows[3]['overDiscounted'] is False
+        assert rows[3]['discountCents'] == rows[3]['grossCents'] == 250
+        connection.executemany(discount, [(3, 1)] * 697)
+        assert json.loads(subprocess.check_output(audit).splitlines()[0])['discountCents'] == 697
+        connection.execute(discount, (5, 1))
+        failed = subprocess.run(audit, capture_output=True)
+        assert failed.returncode == 1 and not failed.stdout
+        assert failed.stderr == b'Audit exceeds 100 products, 200 lines or 700 discounts.\n'
+        connection.execute('DELETE FROM line_discounts')
 
         # Each SKU stays below 400. Only the combined count exceeds the cap.
         connection.execute('DELETE FROM quote_lines')

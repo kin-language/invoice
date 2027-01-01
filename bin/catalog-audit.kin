@@ -1,0 +1,84 @@
+use Kin\Cli\ExitStatus;
+use Kin\Database\Query;
+use Kin\Database\ReadTransactionFailure;
+use Kin\Database\Sqlite;
+use Kin\Database\SqliteFailure;
+use Kin\IO\Stderr;
+
+enum ProductRelation
+{
+    #[HasMany('products.sku', 'quote_lines.sku')]
+    case Lines;
+}
+
+enum LineRelation
+{
+    #[HasMany('quote_lines.id', 'line_discounts.line_id')]
+    case Discounts;
+}
+
+#[Row] #[Record] final class Discount
+{
+    public Int $cents;
+}
+
+#[Row] #[Record] final class QuoteLine
+{
+    public Int $id;
+    public String $quote_number;
+    public Int $quantity;
+    public List<Discount> $discounts;
+}
+
+#[Row] #[Record] final class Product
+{
+    public String $sku;
+    public Int $unit_cents;
+    public List<QuoteLine> $lines;
+}
+
+#[Json] #[Record] final class AuditLine
+{
+    public String $sku;
+    public String $quote;
+    public Int $lineId;
+    public Int $grossCents;
+    public Int $discountCents;
+    public Bool $overDiscounted;
+}
+
+#[Effects(Effect::SqliteLiveRead, Effect::SqliteReadScope, Effect::Stdout, Effect::Stderr)]
+$result = Sqlite::readTransaction<List<Product>, String>('catalog', fn ($tx) {
+    return $tx->all<Product>(Query::table('products')->orderBy('sku')->with(
+        lines: ProductRelation::Lines->orderBy('id')->with(
+            discounts: LineRelation::Discounts, maxRows: 700),
+        maxRows: 200), maxRows: 100);
+});
+($products, $error) = match ($result) {
+    Ok($rows) => ($rows, ''),
+    Err(ReadTransactionFailure::Busy) => ([], "Catalog database busy.\n"),
+    Err(ReadTransactionFailure::Read($reason)) => ([], match ($reason == SqliteFailure::TooManyRows) {
+        true => "Audit exceeds 100 products, 200 lines or 700 discounts.\n",
+        false => "Could not read discounts.\n",
+    }),
+    Err($failure) => ([], "Could not read discounts.\n"),
+};
+if (!$error->isEmpty()) {
+    Stderr::write($error);
+    return ExitStatus::Failure;
+}
+foreach ($products as $product) {
+    foreach ($product->lines as $line) {
+        $gross = $product->unit_cents * $line->quantity;
+        $discount = $line->discounts->reduce(fn ($sum, $entry) => $sum + $entry->cents, 0);
+        $audit = new AuditLine(sku: $product->sku, quote: $line->quote_number, lineId: $line->id,
+            grossCents: $gross, discountCents: $discount, overDiscounted: $discount > $gross);
+        ?String $json = match (Json::encode($audit)) { Ok($text) => $text, Err($failure) => null };
+        if ($json == null) {
+            Stderr::write("Could not encode audit line.\n");
+            return ExitStatus::Failure;
+        }
+        echo "{$json}\n";
+    }
+}
+return ExitStatus::Success;

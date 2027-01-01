@@ -1,0 +1,10 @@
+use Kin\Database\Schema;
+
+return [
+    Schema::create('line_discounts', [
+        Schema::id('id'),
+        Schema::foreignId('line_id', 'quote_lines', 'id'),
+        Schema::integer('cents', min: 1, max: 999999999),
+    ]),
+    Schema::index('line_discounts', 'discounts_by_line', ['line_id', 'id']),
+];

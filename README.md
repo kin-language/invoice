@@ -420,6 +420,7 @@ To build just this command, run `kin build bin/import-file.kin`. Replace `build/
 kin build bin/catalog-quote.kin
 kin build bin/catalog.kin
 kin build bin/catalog-usage.kin
+kin build bin/catalog-audit.kin
 python3 tests/catalog.py
 ```
 
@@ -455,6 +456,22 @@ Use `--page` to see the first two products with all their lines. Pass the last S
 ```
 
 An `After:` or `Before:` line gives the position to continue in that direction. Each invocation reads one fresh snapshot. `$tx->page` with a final `with()` loads lines only for the two visible products. They share a limit of 998 lines, leaving two rows for the products in the 1,000-row budget. Kin checks for one more product without charging its rows or bytes. A 999th visible line fails the page without printing a partial report.
+
+## Audit proposed discounts by quote line
+
+[catalog-audit](bin/catalog-audit.kin) checks every quote line against current prices. The [discount migration](database/migrations/catalog/0003_create_line_discounts.kin) stores proposed discounts by line ID. They do not change the gross prices in `catalog-quote`.
+
+```sh
+./build/catalog-audit --allow-sqlite-live-read=catalog=PATH --allow-sqlite-read-scope=catalog
+```
+
+The command writes one JSON object per line in SKU and line ID order. Two pens at 250 cents each can absorb a 500-cent discount. Discounts of 300 and 201 cents together exceed that line's value:
+
+```json
+{"sku":"PEN","quote":"Q-001","lineId":2,"grossCents":500,"discountCents":501,"overDiscounted":true}
+```
+
+Nested `with()` loads up to 100 products, 200 lines and 700 discounts in one snapshot. These limits apply across the report. Exceeding any limit fails before output. Lines without discounts count as zero, and products without lines produce no output. Run `kin permissions bin/catalog-audit.kin` to see the three queries and the `lines.discounts` path.
 
 ## Browse the catalog by SKU or price
 
