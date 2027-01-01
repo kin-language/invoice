@@ -7,6 +7,15 @@ from contextlib import closing
 from pathlib import Path
 
 
+def promotion_report(rows):
+    by_code = {}
+    for code, sku in rows:
+        products = by_code.setdefault(code, [])
+        if sku is not None:
+            products.append(sku)
+    return ''.join(f'{code}: {", ".join(skus) or "none"}\n' for code, skus in by_code.items())
+
+
 with tempfile.TemporaryDirectory(dir='build') as directory:
     db = Path(directory) / 'catalog.db'
     with closing(sqlite3.connect(db)) as connection:
@@ -194,30 +203,50 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
             assert 'UNIQUE' in str(error)
         else:
             raise AssertionError('Duplicate promotion membership accepted')
-        expected = {}
-        for code, sku in connection.execute('''
+        memberships = connection.execute('''
             SELECT p.code, i.sku FROM promotions p
             LEFT JOIN promotion_products m ON m.promotion_id = p.id
             LEFT JOIN products i ON i.sku = m.sku ORDER BY p.code, i.sku
-        '''):
-            skus = expected.setdefault(code, [])
-            if sku is not None:
-                skus.append(sku)
-        assert subprocess.check_output(promotions, text=True) == ''.join(
-            f'{code}: {", ".join(skus) or "none"}\n' for code, skus in expected.items())
+        ''')
+        assert subprocess.check_output(promotions, text=True) == promotion_report(memberships)
+
+        eligible = [*promotions, '--', '--eligible']
+        connection.execute("UPDATE promotion_products SET minimum_quantity = 3 WHERE promotion_id = 2 AND sku = 'PEN'")
+        connection.execute("UPDATE promotion_products SET minimum_quantity = 2 WHERE sku = '01'")
+        connection.execute("UPDATE promotion_products SET minimum_quantity = 0 WHERE sku = 'pen'")
+        for price, quantity in [(249, 2), (250, 1), (250, 2), (250, 3), (1299, 3)]:
+            matches = connection.execute('''
+                SELECT p.code, i.sku FROM promotions p
+                LEFT JOIN (promotion_products m JOIN products i ON m.sku = i.sku)
+                  ON m.promotion_id = p.id AND i.unit_cents <= ? AND m.minimum_quantity BETWEEN 1 AND ?
+                ORDER BY p.code, i.unit_cents, m.minimum_quantity, i.sku
+            ''', (price, quantity))
+            output = subprocess.check_output([*eligible, str(price), str(quantity)], text=True)
+            assert output == promotion_report(matches)
+        for args in [('250',), ('-1', '1'), ('250', '0'), ('250', '1.5')]:
+            invalid = subprocess.run([*eligible, *args], capture_output=True)
+            assert invalid.returncode == 2 and not invalid.stdout
 
         # Four promotions share the same 100 products. Each pair counts separately.
         connection.execute('DELETE FROM promotion_products')
         connection.execute("INSERT INTO promotions VALUES (5, 'MEMBER')")
         connection.execute('''
-            INSERT INTO promotion_products SELECT p.id, i.sku
+            INSERT INTO promotion_products (promotion_id, sku) SELECT p.id, i.sku
             FROM promotions p CROSS JOIN products i WHERE i.sku != 'ONE-MORE'
         ''')
-        eligible = connection.execute("SELECT sku FROM products WHERE sku != 'ONE-MORE' ORDER BY sku")
-        shared = ', '.join(sku for sku, in eligible)
+        shared = ', '.join(sku for sku, in connection.execute(
+            "SELECT sku FROM products WHERE sku != 'ONE-MORE' ORDER BY sku"))
         assert subprocess.check_output(promotions, text=True) == ''.join(
             f'{code}: {shared}\n' for code in ('MEMBER', 'NEW', 'STUDY', 'WELCOME'))
         connection.execute(membership, (5, 'ONE-MORE'))
         failed = subprocess.run(promotions, capture_output=True)
         assert failed.returncode == 1 and not failed.stdout
         assert failed.stderr == b'Catalog exceeds 100 promotions or 400 memberships.\n'
+        connection.execute("UPDATE promotion_products SET minimum_quantity = 2 WHERE sku = 'ONE-MORE'")
+        matches = connection.execute('''
+            SELECT p.code, i.sku FROM promotions p CROSS JOIN products i
+            WHERE i.sku != 'ONE-MORE' ORDER BY p.code, i.unit_cents, i.sku
+        ''')
+        assert subprocess.check_output([*eligible, '1299', '1'], text=True) == promotion_report(matches)
+        overflow = subprocess.run([*eligible, '1299', '2'], capture_output=True)
+        assert overflow.returncode == 1 and not overflow.stdout and overflow.stderr == failed.stderr

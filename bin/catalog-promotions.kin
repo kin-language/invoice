@@ -1,3 +1,4 @@
+use Kin\Cli\Args;
 use Kin\Cli\ExitStatus;
 use Kin\Database\Query;
 use Kin\Database\ReadTransactionFailure;
@@ -22,8 +23,24 @@ enum PromotionRelation
     public List<Product> $products;
 }
 
-#[Effects(Effect::SqliteLiveRead, Effect::SqliteReadScope, Effect::Stdout, Effect::Stderr)]
+#[Effects(Effect::Args, Effect::SqliteLiveRead, Effect::SqliteReadScope, Effect::Stdout, Effect::Stderr)]
+$args = Args::all();
+$eligible = !$args->isEmpty();
+$maxPrice = match (Json::decode<Int>($args[1] ?? '0')) { Ok($value) => $value, Err($failure) => -1 };
+$quantity = match (Json::decode<Int>($args[2] ?? '1')) { Ok($value) => $value, Err($failure) => 0 };
+if ($eligible && ($args->count() != 3 || ($args[0] ?? '') != '--eligible' ||
+    $maxPrice < 0 || $maxPrice > 999999999 || $quantity < 1 || $quantity > 1000000)) {
+    Stderr::write("Expected --eligible MAX_UNIT_CENTS QUANTITY or no arguments.\n");
+    return ExitStatus::Usage;
+}
 $result = Sqlite::readTransaction<List<Promotion>, String>('catalog', fn ($tx) {
+    if ($eligible) {
+        return $tx->all<Promotion>(Query::table('promotions')->orderBy('code')
+            ->with(products: PromotionRelation::Products
+                ->where('unit_cents', '<=', $maxPrice)
+                ->wherePivot('minimum_quantity', '>=', 1)->wherePivot('minimum_quantity', '<=', $quantity)
+                ->orderBy('unit_cents')->orderByPivot('minimum_quantity'), maxRows: 400), maxRows: 100);
+    }
     return $tx->all<Promotion>(Query::table('promotions')->orderBy('code')
         ->with(products: PromotionRelation::Products, maxRows: 400), maxRows: 100);
 });

@@ -437,11 +437,14 @@ The fixture applies the [catalog migration](database/migrations/catalog/0001_cre
 
 ```sh
 ./build/catalog-promotions --allow-sqlite-live-read=catalog=PATH --allow-sqlite-read-scope=catalog
+./build/catalog-promotions --allow-sqlite-live-read=catalog=PATH --allow-sqlite-read-scope=catalog -- --eligible 250 2
 ```
 
 The [promotion migration](database/migrations/catalog/0004_create_promotions.kin) makes each `(promotion_id, sku)` pair unique and indexes the reverse lookup by SKU. `BelongsToMany` names the two foreign keys in `promotion_products`, promotion first. One `with()` loads the products in binary SKU order for all selected promotions in the same snapshot.
 
-The report allows 100 promotions and 400 memberships. If `PEN` belongs to `STUDY` and `WELCOME`, it counts twice. The fixture compares the report with a SQLite join and checks that a 401st membership fails before any output.
+`--eligible 250 2` checks a purchase of two units at up to 250 cents each. `where` checks the product price. `wherePivot` checks the [minimum quantity](database/migrations/catalog/0005_add_minimum_quantity.kin) for that product in that promotion. The minimum defaults to one. In the fixture, `PEN` qualifies for `WELCOME` but needs three units for `STUDY`. The filtered list sorts by price, then minimum quantity, then SKU. A promotion with no qualifying products prints `none`.
+
+Use integer prices from 0 to 999999999 cents and quantities from 1 to 1000000. The unfiltered report shows every membership. The filtered report excludes nonpositive minimums. Both allow 100 promotions and 400 matching memberships. If `PEN` qualifies for `STUDY` and `WELCOME`, it counts twice. The fixture compares both reports with SQLite joins and checks that a 401st match fails before any output.
 
 ## See which quotes use each product
 

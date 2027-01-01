@@ -1,0 +1,5 @@
+use Kin\Database\Schema;
+
+return [
+    Schema::add('promotion_products', Schema::integer('minimum_quantity', default: 1)),
+];
