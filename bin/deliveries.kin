@@ -1,3 +1,4 @@
+use Kin\Cli\Args;
 use Kin\Cli\ExitStatus;
 use Kin\Database\Query;
 use Kin\Database\ReadTransactionFailure;
@@ -27,7 +28,26 @@ enum DeliveryRelation
     public Option<Address> $shipping;
 }
 
-#[Effects(Effect::SqliteLiveRead, Effect::SqliteReadScope, Effect::Stdout, Effect::Stderr)]
+#[Effects(Effect::Args, Effect::SqliteLiveRead, Effect::SqliteReadScope, Effect::Stdout, Effect::Stderr)]
+$args = Args::all();
+if (!$args->isEmpty()) {
+    $label = $args[1] ?? '';
+    if ($args->count() != 2 || ($args[0] ?? '') != '--billed-not-shipped' || $label->isEmpty()) {
+        Stderr::write("Expected --billed-not-shipped LABEL or no arguments.\n");
+        return ExitStatus::Usage;
+    }
+    $count = Sqlite::liveScalar('payments', Query::table('deliveries')
+        ->whereHas(DeliveryRelation::Billing->where('label', $label))
+        ->whereDoesntHave(DeliveryRelation::Shipping->where('label', $label))
+        ->count());
+    ?Int $total = match ($count) { Ok($value) => $value, Err($failure) => null };
+    if ($total == null) {
+        Stderr::write("Could not count deliveries.\n");
+        return ExitStatus::Failure;
+    }
+    echo "Deliveries: {$total}\n";
+    return ExitStatus::Success;
+}
 $result = Sqlite::readTransaction<List<Delivery>, String>('payments', fn ($tx) {
     return $tx->all<Delivery>(Query::table('deliveries')->orderBy('id')
         ->with(billing: DeliveryRelation::Billing, maxRows: 100)

@@ -620,6 +620,14 @@ Delivery 6 (invoice 42): bill to Office, ship to Office
 
 Two chained `with()` calls load billing and shipping independently in one snapshot. A null `shipping_id` means pickup, even when every delivery has a billing address. Run `kin permissions bin/deliveries.kin` to see the two paths. The [payment fixture](tests/payment.py) checks pickup, swapped and shared addresses, and rejection of a 101st delivery before any output.
 
+To count deliveries billed to Office but not shipped there, run:
+
+```sh
+./build/deliveries --allow-sqlite-live-read=payments=PATH --allow-sqlite-read-scope=payments -- --billed-not-shipped Office
+```
+
+The example prints `Deliveries: 2`: delivery 3 ships to Depot and delivery 4 is a pickup. `whereHas` requires a matching billing label. `whereDoesntHave` excludes any matching shipping label, even on a different address ID. Both comparisons are case-sensitive. SQLite counts the matches in one statement without loading address records, so the list's 100-delivery limit does not apply.
+
 ## List outstanding invoices without a writer grant
 
 [outstanding](bin/outstanding.kin) prints unpaid invoice numbers in ascending database ID order. `Sqlite::livePage` reads 25 at a time using `Query::table('invoices')->where('paid', 0)->orderBy('id')`. The row includes both `number` and the `id` declared by `Schema::id` in the payments migration. The first read starts with a null cursor. Each subsequent read passes `$page->next` as `after:` until it is null, even if the final page is full. Zero is a valid cursor.

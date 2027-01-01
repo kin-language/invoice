@@ -25,11 +25,22 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
             b'Delivery 3 (invoice 42): bill to Office, ship to Depot\n' + pickup +
             b'Delivery 5 (invoice 17): bill to Depot, ship to Office\n'
             b'Delivery 6 (invoice 42): bill to Office, ship to Office\n')
+        count = [*deliveries, '--', '--billed-not-shipped']
+        assert subprocess.check_output([*count, 'Office']) == b'Deliveries: 2\n'
+        assert subprocess.check_output([*count, 'Depot']) == b'Deliveries: 1\n'
+        assert subprocess.check_output([*count, 'office']) == b'Deliveries: 0\n'
+        missing_label = subprocess.run(count, capture_output=True)
+        assert missing_label.returncode == 2 and not missing_label.stdout
+        # A different shipping address with the same label still excludes delivery 6.
+        connection.execute("INSERT INTO addresses VALUES (3, 'Office')")
+        connection.execute('UPDATE deliveries SET shipping_id = 3 WHERE id = 6')
+        assert subprocess.check_output([*count, 'Office']) == b'Deliveries: 2\n'
         connection.executemany('INSERT INTO deliveries VALUES (?, 17, 1, 2)', [(i,) for i in range(7, 103)])
         assert len(subprocess.check_output(deliveries).splitlines()) == 100
         connection.execute('INSERT INTO deliveries VALUES (103, 42, 2, NULL)')
         failed = subprocess.run(deliveries, capture_output=True)
         assert failed.returncode == 1 and not failed.stdout and failed.stderr == b'Report exceeds 100 deliveries.\n'
+        assert subprocess.check_output([*count, 'Office']) == b'Deliveries: 98\n'
 
         for statement in (
             "INSERT INTO invoices (number, paid) VALUES ('INV-001', 1)",
