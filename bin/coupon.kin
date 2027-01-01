@@ -1,5 +1,6 @@
 use App\Billing\Invoice;
 use App\Billing\LineItem;
+use Kin\Cli\Args;
 use Kin\Cli\ExitStatus;
 use Kin\Http\Fields;
 use Kin\Http\Query;
@@ -18,31 +19,60 @@ use function App\Billing\row;
     #[Equals('clear')] public String $action;
 }
 
-#[Pure]
-function previewCoupon(Fields $fields): ?Invoice
+#[Json] #[Record] final class CouponPatch
 {
-    $invoice = new Invoice(items: [new LineItem('Pen', 245, quantity: 2)], discountCents: 25);
+    #[Range(min: 1, max: 50)] public Option<Int> $quantity;
+    public Option<?String> $coupon;
+}
+
+#[Pure]
+function previewCoupon(Int $quantity, Map<String, ?String> $changes): ?Invoice
+{
+    $invoice = new Invoice(items: [new LineItem('Pen', 245, quantity: $quantity)], discountCents: 25);
     Map<String, Int> $discounts = ['WELCOME' => 125, 'MEMBER' => 200];
+    $code = $changes['coupon'] ?? null;
+    if ($code != null && !$discounts->has($code)) { return null; }
+    return $invoice->updateCoupon($changes, $discounts);
+}
+
+#[Pure]
+function formPreview(Fields $fields): ?Invoice
+{
     return match ($fields->validate<ApplyCoupon | ClearCoupon>(by: 'action')) {
-        Ok(ApplyCoupon $apply) => match ($discounts->has($apply->coupon)) {
-            true => $invoice->updateCoupon(['coupon' => $apply->coupon], $discounts),
-            false => null,
-        },
-        Ok(ClearCoupon $clear) => $invoice->updateCoupon(['coupon' => null], $discounts),
+        Ok(ApplyCoupon $apply) => previewCoupon(2, ['coupon' => $apply->coupon]),
+        Ok(ClearCoupon $clear) => previewCoupon(2, ['coupon' => null]),
         Err($errors) => null,
     };
 }
 
-#[Effects(Effect::Stdin, Effect::Stdout, Effect::Stderr)]
+#[Effects(Effect::Args, Effect::Stdin, Effect::Stdout, Effect::Stderr)]
+$args = Args::all();
+$json = $args == ['--json'];
+if (!$args->isEmpty() && !$json) {
+    Stderr::write("Expected --json or no arguments.\n");
+    return ExitStatus::Usage;
+}
 ?Invoice $preview = match (Stdin::readText(maxBytes: 4096)) {
-    Ok($body) => match (Query::parseForm($body)) {
-        Ok($form) => previewCoupon(new Fields($form)),
-        Err($invalid) => null,
+    Ok($body) => match ($json) {
+        true => match (Json::decode<CouponPatch>($body)) {
+            Ok($patch) => match ($patch->coupon) {
+                None => previewCoupon($patch->quantity ?? 2, []),
+                Some($code) => previewCoupon($patch->quantity ?? 2, ['coupon' => $code]),
+            },
+            Err($invalid) => null,
+        },
+        false => match (Query::parseForm($body)) {
+            Ok($form) => formPreview(new Fields($form)),
+            Err($invalid) => null,
+        },
     },
     Err($failure) => null,
 };
 if ($preview == null) {
-    Stderr::write("Expected action=apply with coupon WELCOME or MEMBER, or action=clear alone.\n");
+    Stderr::write(match ($json) {
+        true => "Expected a JSON object with optional quantity (1 to 50) and coupon (WELCOME, MEMBER or null).\n",
+        false => "Expected action=apply with coupon WELCOME or MEMBER, or action=clear alone.\n",
+    });
     return ExitStatus::Failure;
 }
 echo row('Preview total', $preview->total());

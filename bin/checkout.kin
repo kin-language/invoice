@@ -55,7 +55,7 @@ function checkout(Fields $fields): Result<Invoice, String>
 {
     return match ($fields->validate<Checkout>()) {
         Ok($order) => priceOrder($order),
-        Err($errors) => match (FormFeedback::fromFields('invoice.checkout', $fields, $errors)) {
+        Err($errors) => match (FormFeedback::errorsOnly($errors)) {
             Ok($feedback) => match (Json::encode($feedback->errors)) {
                 Ok($json) => Err($json),
                 Err($failure) => Err('Invalid checkout fields.'),

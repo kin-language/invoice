@@ -326,6 +326,16 @@ printf '%s' 'action=clear' | ./build/coupon --allow-stdin
 
 `$fields->validate<ApplyCoupon | ClearCoupon>(by: 'action')` selects one strict record by its `#[Equals]` value. `apply` requires a coupon. `clear` rejects the `coupon` key even when blank. An unknown or repeated action, an extra field or an unrecognized coupon exits with status 1 and prints no total.
 
+Pass `--json` to preview a partial change to the same starting invoice. Each command runs independently:
+
+```sh
+printf '%s' '{}' | ./build/coupon --allow-stdin -- --json
+printf '%s' '{"coupon":null}' | ./build/coupon --allow-stdin -- --json
+printf '%s' '{"quantity":3,"coupon":"MEMBER"}' | ./build/coupon --allow-stdin -- --json
+```
+
+`Option<?String>` distinguishes an omitted coupon (keep the discount, 465 cents due) from `null` (clear it, 490 cents due) and a code (replace it, 535 cents due for three pens with `MEMBER`). `Option<Int>` lets you omit quantity to keep two pens. An explicit quantity must be an integer from 1 to 50. `null` is invalid.
+
 ## Preview pickup or delivery
 
 The [checkout example](bin/checkout.kin) reads a URL-encoded form of up to 4,096 bytes. Send one to six lines, each with a SKU and a quantity from 1 to 50. The [catalog](src/Billing/PublicPrices.kin) sets prices for `PEN`, `BOOK`, `PAD` and `ERASER`. Checkout rejects unknown SKUs and submitted prices.
@@ -354,7 +364,7 @@ Only SKUs use `#[TrimAscii]` and `#[UpperAscii]`. The form decodes `+` as a spac
 
 `#[Count(min: 1, max: 6)]` reserves 12 fields for `List<LineInput>` and leaves four for the two addresses. Number rows consecutively from zero. Fields can arrive in any order. A gap reports `sparse_list` on `items`; an invalid quantity points to its row, such as `items[1][quantity]`.
 
-`Option<Address>` becomes `None` only when the whole shipping section is absent. Appending `&shipping[city]=` gives `empty_value` for `shipping[city]` and `missing` for `shipping[postalCode]`. The command exits with status 1 and sends the field errors to stderr without printing the submitted values. Both records are strict: `shipping.city`, `shipping[0]` and unknown fields are rejected.
+`Option<Address>` becomes `None` only when the whole shipping section is absent. Appending `&shipping[city]=` gives `empty_value` for `shipping[city]` and `missing` for `shipping[postalCode]`. The command exits with status 1 and prints the field codes from `FormFeedback::errorsOnly()` to stderr without keeping submitted values. Both records are strict: `shipping.city`, `shipping[0]` and unknown fields are rejected.
 
 ## Pipe in an invoice
 

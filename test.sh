@@ -97,6 +97,24 @@ for form in 'action=apply' 'action=apply&coupon=UNKNOWN' 'action=clear&coupon=' 
     test -s build/coupon.err
 done
 
+patch_total() {
+    printf '%s' "$1" | ./build/coupon --allow-stdin -- --json > build/coupon.txt
+    printf 'Preview total: %s cents\n' "$2" | cmp - build/coupon.txt
+}
+patch_total '{}' 465
+patch_total '{"coupon":null}' 490
+patch_total '{"coupon":"WELCOME"}' 365
+patch_total '{"quantity":3}' 710
+patch_total '{"quantity":1,"coupon":"MEMBER"}' 45
+patch_total '{"quantity":50,"coupon":null}' 12250
+for patch in '{"quantity":null}' '{"quantity":0}' '{"quantity":51}' '{"coupon":"UNKNOWN"}' '{"couopn":null}'; do
+    status=0
+    printf '%s' "$patch" | ./build/coupon --allow-stdin -- --json > build/coupon.txt 2> build/coupon.err || status=$?
+    test "$status" -eq 1
+    test ! -s build/coupon.txt
+    test -s build/coupon.err
+done
+
 "${KIN:-kin}" build bin/checkout.kin
 billing='billing[city]=Bern&billing[postalCode]=3011'
 pens='items[0][sku]=PEN&items[0][quantity]=2'
@@ -119,6 +137,7 @@ reject_checkout "$billing&$book" '"items":"sparse_list"'
 reject_checkout "$billing&items[0][sku]=++&items[0][quantity]=1" '"items[0][sku]":"empty_value"'
 reject_checkout "$billing&$pens&items[0][sku]=pen" '"items[0][sku]":"duplicate"'
 reject_checkout "$billing&$pens&items[1][sku]=BOOK" '"items[1][quantity]":"missing"'
+printf '%s\n' '{"items[1][quantity]":"missing"}' | cmp - build/checkout.err
 reject_checkout "$billing&$pens&items[0][unitCents]=1" 'Invalid checkout fields.'
 reject_checkout "$billing&$pens&items[1][sku]=UNKNOWN&items[1][quantity]=1" 'items[1][sku]'
 for field in 'shipping[city]' 'shipping[city]=' 'shipping[city]=Zug'; do
