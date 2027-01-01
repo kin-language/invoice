@@ -445,15 +445,18 @@ Inside `readTransaction`, `with(lines: ProductRelation::Lines, maxRows: 400)` fo
 
 The 400-line limit counts matching lines across all products. With 200 multi-unit lines each for `01` and `1`, a single-unit line for `BOOK` puts only the unfiltered report over the limit. Raising that line to two units makes both commands exit with status 1 and no partial output. Run `kin permissions bin/catalog-usage.kin` to inspect the filters, ordering and limits.
 
-### Count quote lines without loading them
+### Count quote lines and sum units without loading them
 
 ```sh
 ./build/catalog-usage --allow-sqlite-live-read=catalog=PATH --allow-sqlite-read-scope=catalog -- --counts
+./build/catalog-usage --allow-sqlite-live-read=catalog=PATH --allow-sqlite-read-scope=catalog -- --units
 ```
 
 `withCount` returns two counts per SKU in one SQLite statement. `total` counts every quote line and `multiUnit` counts lines with at least two units. The fixture prints `PEN: total=5, multi-unit=4` because two lines on the same quote count separately. An unused product prints `PAD: total=0, multi-unit=0`.
 
-Only products count toward the 100-row limit. The fixture compares the report with a SQLite `LEFT JOIN` and checks that 100 products with 1,000 quote lines succeed. A 101st product fails before any output.
+`--units` uses `withAggregate` to pair the line count with the sum of `quantity`. The five PEN lines request 5, 4, 4, 2 and 1 units, so the report prints `PEN: lines=5, units=16`. For an unused product, `PAD: lines=0, units=none` preserves SQLite's null sum.
+
+Only products count toward the 100-row limit. The fixture compares both reports with a SQLite `LEFT JOIN` and checks that 100 products with 1,000 quote lines succeed. A 101st product fails before any output.
 
 ### Read one page of quote lines by product
 

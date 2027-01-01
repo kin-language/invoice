@@ -32,18 +32,39 @@ enum ProductRelation
     public Int $multiUnit;
 }
 
+#[Row] #[Record] final class ProductUnits
+{
+    public String $sku;
+    public Int $lines;
+    public ?Int $units;
+}
+
 #[Effects(Effect::Args, Effect::SqliteLiveRead, Effect::SqliteReadScope, Effect::Stdout, Effect::Stderr)]
 $args = Args::all();
-if ($args == ['--counts']) {
-    $counts = Sqlite::liveAll<LineCounts>('catalog', Query::table('products')->orderBy('sku')
-        ->withCount(total: ProductRelation::Lines,
-            multiUnit: ProductRelation::Lines->where('quantity', '>=', 2)), maxRows: 100);
-    ($stats, $failureMessage) = match ($counts) {
+if ($args == ['--counts'] || $args == ['--units']) {
+    Result<List<String>, SqliteLiveFailure> $summary = match ($args == ['--units']) {
+        true => match (Sqlite::liveAll<ProductUnits>('catalog', Query::table('products')->orderBy('sku')
+            ->withAggregate(lines: ProductRelation::Lines->count(),
+                units: ProductRelation::Lines->sum('quantity')), maxRows: 100)) {
+            Ok($rows) => Ok($rows->map(fn ($row) {
+                $units = match ($row->units) { Int $value => "{$value}", null => 'none' };
+                return "{$row->sku}: lines={$row->lines}, units={$units}";
+            })),
+            Err($failure) => Err($failure),
+        },
+        false => match (Sqlite::liveAll<LineCounts>('catalog', Query::table('products')->orderBy('sku')
+            ->withCount(total: ProductRelation::Lines,
+                multiUnit: ProductRelation::Lines->where('quantity', '>=', 2)), maxRows: 100)) {
+            Ok($rows) => Ok($rows->map(fn ($row) => "{$row->sku}: total={$row->total}, multi-unit={$row->multiUnit}")),
+            Err($failure) => Err($failure),
+        },
+    };
+    ($stats, $failureMessage) = match ($summary) {
         Ok($items) => ($items, ''),
         Err(SqliteLiveFailure::Busy) => ([], "Catalog database busy.\n"),
         Err(SqliteLiveFailure::Read($reason)) => ([], match ($reason == SqliteFailure::TooManyRows) {
             true => "Catalog exceeds 100 products.\n",
-            false => "Could not count quote lines.\n",
+            false => "Could not summarize quote lines.\n",
         }),
     };
     if (!$failureMessage->isEmpty()) {
@@ -51,9 +72,7 @@ if ($args == ['--counts']) {
         return ExitStatus::Failure;
     }
     if ($stats->isEmpty()) { echo "No products.\n"; }
-    foreach ($stats as $stat) {
-        echo "{$stat->sku}: total={$stat->total}, multi-unit={$stat->multiUnit}\n";
-    }
+    foreach ($stats as $stat) { echo "{$stat}\n"; }
     return ExitStatus::Success;
 }
 $multiUnit = $args == ['--multi-unit'];
@@ -63,7 +82,7 @@ $backward = $mode == '--before';
 $paged = $args == ['--page'] || (($backward || $mode == '--after') && $args->count() == 2);
 if ((!$args->isEmpty() && !$multiUnit && !$paged) ||
     ($anchor != null && ($anchor->isEmpty() || $anchor->byteLength() > 32))) {
-    Stderr::write("Usage: catalog-usage --allow-sqlite-live-read=catalog=PATH --allow-sqlite-read-scope=catalog [-- --counts|--multi-unit|--page|--after SKU|--before SKU]\n");
+    Stderr::write("Usage: catalog-usage --allow-sqlite-live-read=catalog=PATH --allow-sqlite-read-scope=catalog [-- --counts|--units|--multi-unit|--page|--after SKU|--before SKU]\n");
     return ExitStatus::Usage;
 }
 $result = Sqlite::readTransaction<(List<ProductUsage>, ?String), String>('catalog', fn ($tx) {
