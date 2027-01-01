@@ -330,6 +330,8 @@ printf '%s' 'action=clear' | ./build/coupon --allow-stdin
 
 The [checkout example](bin/checkout.kin) reads a URL-encoded form of up to 4,096 bytes. Send one to six lines, each with a SKU and a quantity from 1 to 50. The [catalog](src/Billing/PublicPrices.kin) sets prices for `PEN`, `BOOK`, `PAD` and `ERASER`. Checkout rejects unknown SKUs and submitted prices.
 
+Run `kin inputs bin/checkout.kin` to inspect the JSON declarations without running checkout. Find `Checkout`, then follow `items[*]` to `LineInput` for the SKU normalization steps and quantity range. Submit a numeric index such as `items[0][sku]`, never `*`. The report includes all loaded input records, so the unrelated `App\Billing\SampleQuery` also appears. Use `kin inputs --no-dev bin/checkout.kin` to exclude development autoloads.
+
 ```sh
 kin build bin/checkout.kin
 billing='billing[city]=Bern&billing[postalCode]=3011'
