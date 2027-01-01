@@ -25,16 +25,38 @@ enum PromotionRelation
 
 #[Effects(Effect::Args, Effect::SqliteLiveRead, Effect::SqliteReadScope, Effect::Stdout, Effect::Stderr)]
 $args = Args::all();
-$eligible = !$args->isEmpty();
+$mode = $args[0] ?? '';
 $maxPrice = match (Json::decode<Int>($args[1] ?? '0')) { Ok($value) => $value, Err($failure) => -1 };
 $quantity = match (Json::decode<Int>($args[2] ?? '1')) { Ok($value) => $value, Err($failure) => 0 };
-if ($eligible && ($args->count() != 3 || ($args[0] ?? '') != '--eligible' ||
+if (!$args->isEmpty() && ($args->count() != 3 || ($mode != '--eligible' && $mode != '--coverage') ||
     $maxPrice < 0 || $maxPrice > 999999999 || $quantity < 1 || $quantity > 1000000)) {
-    Stderr::write("Expected --eligible MAX_UNIT_CENTS QUANTITY or no arguments.\n");
+    Stderr::write("Expected --eligible or --coverage followed by MAX_UNIT_CENTS QUANTITY, or no arguments.\n");
     return ExitStatus::Usage;
 }
+if ($mode == '--coverage') {
+    $coverage = Sqlite::readTransaction<(Int, Int), String>('catalog', fn ($tx) {
+        $included = $tx->scalar(Query::table('promotions')->whereHas(PromotionRelation::Products
+            ->where('unit_cents', '<=', $maxPrice)
+            ->wherePivot('minimum_quantity', '>=', 1)->wherePivot('minimum_quantity', '<=', $quantity))->count())?;
+        $excluded = $tx->scalar(Query::table('promotions')->whereDoesntHave(PromotionRelation::Products
+            ->where('unit_cents', '<=', $maxPrice)
+            ->wherePivot('minimum_quantity', '>=', 1)->wherePivot('minimum_quantity', '<=', $quantity))->count())?;
+        return Ok(($included, $excluded));
+    });
+    (($yes, $no), $problem) = match ($coverage) {
+        Ok($counts) => ($counts, ''),
+        Err(ReadTransactionFailure::Busy) => ((0, 0), "Catalog database busy.\n"),
+        Err($failure) => ((0, 0), "Could not count promotions.\n"),
+    };
+    if (!$problem->isEmpty()) {
+        Stderr::write($problem);
+        return ExitStatus::Failure;
+    }
+    echo "With eligible products: {$yes}\nWithout eligible products: {$no}\n";
+    return ExitStatus::Success;
+}
 $result = Sqlite::readTransaction<List<Promotion>, String>('catalog', fn ($tx) {
-    if ($eligible) {
+    if ($mode == '--eligible') {
         return $tx->all<Promotion>(Query::table('promotions')->orderBy('code')
             ->with(products: PromotionRelation::Products
                 ->where('unit_cents', '<=', $maxPrice)

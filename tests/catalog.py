@@ -192,7 +192,9 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         assert failed.returncode == 1 and not failed.stdout and failed.stderr == b'Catalog exceeds 100 products.\n'
 
         promotions = ['./build/catalog-promotions', *usage[1:]]
+        coverage = [*promotions, '--', '--coverage']
         assert subprocess.check_output(promotions) == b'No promotions.\n'
+        assert subprocess.check_output([*coverage, '250', '2']) == b'With eligible products: 0\nWithout eligible products: 0\n'
         connection.execute("INSERT INTO promotions VALUES (7, 'WELCOME'), (2, 'STUDY'), (9, 'NEW')")
         membership = 'INSERT INTO promotion_products (promotion_id, sku) VALUES (?, ?)'
         connection.executemany(membership, [(7, 'pen'), (2, 'PEN'), (7, 'PEN'), (2, 'BOOK'),
@@ -220,9 +222,22 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
                 LEFT JOIN (promotion_products m JOIN products i ON m.sku = i.sku)
                   ON m.promotion_id = p.id AND i.unit_cents <= ? AND m.minimum_quantity BETWEEN 1 AND ?
                 ORDER BY p.code, i.unit_cents, m.minimum_quantity, i.sku
-            ''', (price, quantity))
+            ''', (price, quantity)).fetchall()
             output = subprocess.check_output([*eligible, str(price), str(quantity)], text=True)
             assert output == promotion_report(matches)
+            included = {code for code, sku in matches if sku is not None}
+            excluded = {code for code, sku in matches if sku is None}
+            assert subprocess.check_output([*coverage, str(price), str(quantity)], text=True) == (
+                f'With eligible products: {len(included)}\nWithout eligible products: {len(excluded)}\n')
+
+        # NEW has a dangling SKU. STUDY has a cheap product and a low minimum on different rows.
+        with closing(sqlite3.connect(db, isolation_level=None)) as damaged:
+            damaged.execute('PRAGMA foreign_keys=OFF')
+            damaged.execute(membership, (9, 'MISSING'))
+        assert subprocess.check_output([*coverage, '250', '2']) == b'With eligible products: 1\nWithout eligible products: 2\n'
+        failed = subprocess.run([*eligible, '250', '2'], capture_output=True)
+        assert failed.returncode == 1 and not failed.stdout and failed.stderr == b'Could not read promotions.\n'
+        connection.execute("DELETE FROM promotion_products WHERE sku = 'MISSING'")
         for args in [('250',), ('-1', '1'), ('250', '0'), ('250', '1.5')]:
             invalid = subprocess.run([*eligible, *args], capture_output=True)
             assert invalid.returncode == 2 and not invalid.stdout
@@ -250,3 +265,4 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         assert subprocess.check_output([*eligible, '1299', '1'], text=True) == promotion_report(matches)
         overflow = subprocess.run([*eligible, '1299', '2'], capture_output=True)
         assert overflow.returncode == 1 and not overflow.stdout and overflow.stderr == failed.stderr
+        assert subprocess.check_output([*coverage, '1299', '2']) == b'With eligible products: 4\nWithout eligible products: 0\n'

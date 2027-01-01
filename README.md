@@ -446,6 +446,16 @@ The [promotion migration](database/migrations/catalog/0004_create_promotions.kin
 
 Use integer prices from 0 to 999999999 cents and quantities from 1 to 1000000. The unfiltered report shows every membership. The filtered report excludes nonpositive minimums. Both allow 100 promotions and 400 matching memberships. If `PEN` qualifies for `STUDY` and `WELCOME`, it counts twice. The fixture compares both reports with SQLite joins and checks that a 401st match fails before any output.
 
+To count promotions without loading the products, use the same price and quantity with `--coverage`:
+
+```sh
+./build/catalog-promotions --allow-sqlite-live-read=catalog=PATH --allow-sqlite-read-scope=catalog -- --coverage 250 2
+```
+
+`whereHas` counts each promotion once if **the same membership** meets both conditions. `whereDoesntHave` counts the rest in the same snapshot. In the fixture, `WELCOME` qualifies. `STUDY` does not: `PEN` needs three units and `BOOK` costs 1,299 cents. `NEW` has no products. The result is one promotion with eligible products and two without.
+
+A missing product never matches either price or quantity for coverage. In contrast, `--eligible` fails if a membership passes the quantity check but its product is missing. The 400-membership limit applies only when loading products.
+
 ## See which quotes use each product
 
 [catalog-usage](bin/catalog-usage.kin) lists each SKU once, including products with no matching quote lines. Use it only when the caller can see all quotes in the catalog.
