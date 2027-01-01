@@ -457,6 +457,19 @@ Append `--add-only` to [sync-promotion](bin/sync-promotion.kin) when you have on
 
 In the fixture, `syncWithoutDetaching()` adds `PAD` with a minimum of one, keeps `PEN` at three and leaves `BOOK` in the promotion even though it was omitted. A repeat reports zero attachments and zero detachments. The command accepts 1 to 100 distinct existing SKUs and checks only the requested pairs, so the promotion can already have more than 100 members.
 
+## Set one minimum for several products
+
+Both modes apply the same `Assignment` record to new and existing links. Choose based on what should happen to **omitted products**:
+
+```sh
+./build/sync-promotion --allow-sqlite-write=catalog=PATH --allow-sqlite-transaction-read=catalog -- 2 '["PEN","PAD"]' --upsert-minimum 5
+./build/sync-promotion --allow-sqlite-write=catalog=PATH --allow-sqlite-transaction-read=catalog -- 2 '["PEN","pen"]' --replace-minimum 3
+```
+
+Starting with `PEN` and `BOOK`, `--upsert-minimum` uses `upsertPivotValues()` to set `PEN` and `PAD` to five units while leaving `BOOK` alone. The second command uses `syncWithPivotValues()` to **remove `BOOK` and `PAD`**, set `PEN` to three and add lowercase `pen` at three. Use replacement only with the complete desired list.
+
+Supply 1 to 100 distinct SKUs and a minimum from 1 to 1000000. Replacement also limits current memberships to 100. `Matched` counts existing links even when the minimum stays the same. Repeating either command immediately reports `Attached: 0`, `Matched: 2`, `Detached: 0`.
+
 ## Toggle selected products with a membership check
 
 Pass the selected SKUs and the subset you saw attached to the promotion. Use `--expected-attached '[]'` explicitly if none were attached.

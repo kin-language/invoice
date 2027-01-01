@@ -1,10 +1,10 @@
+use App\Catalog\Assignment;
 use App\Catalog\PromotionRelation;
 use Kin\Cli\Args;
 use Kin\Cli\ExitStatus;
 use Kin\Database\Sqlite;
 use Kin\Database\SqliteFailure;
 use Kin\Database\SqliteWriteFailure;
-use Kin\Database\SyncResult;
 use Kin\Database\TransactionFailure;
 use Kin\IO\Stderr;
 
@@ -15,27 +15,43 @@ List<String> $skus = match (Json::decode<List<String>>($args[1] ?? '[]')) {
     Ok($items) => $items,
     Err($failure) => [],
 };
-$addOnly = $args->count() == 3 && ($args[2] ?? '') == '--add-only';
-$toggle = $args->count() == 5 && ($args[2] ?? '') == '--toggle' && ($args[3] ?? '') == '--expected-attached';
+$mode = $args[2] ?? '';
+$addOnly = $args->count() == 3 && $mode == '--add-only';
+$toggle = $args->count() == 5 && $mode == '--toggle' && ($args[3] ?? '') == '--expected-attached';
+$minimum = match (Json::decode<Int>($args[3] ?? '0')) { Ok($value) => $value, Err($failure) => 0 };
+$shared = $args->count() == 4 && ($mode == '--upsert-minimum' || $mode == '--replace-minimum') &&
+    $minimum >= 1 && $minimum <= 1000000;
 ($expected, $valid) = match (Json::decode<List<String>>($args[4] ?? '[]')) {
     Ok($items) => ($items, true),
     Err($failure) => ([], false),
 };
-if ((!$addOnly && !$toggle && $args->count() != 2) || !$valid || $id < 1 || $skus->isEmpty() || $skus->count() > 100) {
-    Stderr::write("Expected PROMOTION_ID and a JSON array of 1 to 100 distinct SKUs. Append --add-only or --toggle --expected-attached JSON_ARRAY.\n");
+if ((!$addOnly && !$toggle && !$shared && $args->count() != 2) || !$valid || $id < 1 || $skus->isEmpty() || $skus->count() > 100) {
+    Stderr::write("Expected PROMOTION_ID and a JSON array of 1 to 100 distinct SKUs.\n");
+    Stderr::write("Optional: --add-only, --toggle --expected-attached JSON_ARRAY, --upsert-minimum N or --replace-minimum N.\n");
     return ExitStatus::Usage;
 }
-$result = Sqlite::transaction<SyncResult, String>('catalog', fn ($tx) {
-    if ($toggle) {
-        return $tx->toggle(PromotionRelation::Products, parent: $id, targets: $skus, expectedAttached: $expected);
+$result = Sqlite::transaction<String, String>('catalog', fn ($tx) {
+    if ($shared) {
+        $assignment = new Assignment($minimum);
+        $counts = match ($mode == '--replace-minimum') {
+            true => $tx->syncWithPivotValues(PromotionRelation::Products,
+                parent: $id, targets: $skus, pivot: $assignment, maxCurrent: 100)?,
+            false => $tx->upsertPivotValues(PromotionRelation::Products,
+                parent: $id, targets: $skus, pivot: $assignment)?,
+        };
+        return Ok("Attached: {$counts->attached}\nMatched: {$counts->updated}\nDetached: {$counts->detached}\n");
     }
-    if ($addOnly) {
-        return $tx->syncWithoutDetaching(PromotionRelation::Products, parent: $id, targets: $skus);
-    }
-    return $tx->sync(PromotionRelation::Products, parent: $id, targets: $skus, maxCurrent: 100);
+    $changes = match ($toggle) {
+        true => $tx->toggle(PromotionRelation::Products, parent: $id, targets: $skus, expectedAttached: $expected)?,
+        false => match ($addOnly) {
+            true => $tx->syncWithoutDetaching(PromotionRelation::Products, parent: $id, targets: $skus)?,
+            false => $tx->sync(PromotionRelation::Products, parent: $id, targets: $skus, maxCurrent: 100)?,
+        },
+    };
+    return Ok("Attached: {$changes->attached}\nDetached: {$changes->detached}\n");
 }, maxChanges: 200);
 ($ok, $message) = match ($result) {
-    Ok($changes) => (true, "Attached: {$changes->attached}\nDetached: {$changes->detached}\n"),
+    Ok($summary) => (true, $summary),
     Err(TransactionFailure::Read($reason)) => (false, match ($reason == SqliteFailure::TooManyRows) {
         true => "Promotion exceeds 100 current products.\n",
         false => "Could not read promotion memberships.\n",

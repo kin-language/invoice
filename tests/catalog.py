@@ -293,6 +293,24 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         assert connection.execute(snapshot).fetchall() == sorted(original + [(2, 'PAD', 1), (2, 'PEN', 1)])
         assert subprocess.check_output([*set_minimum, '3']) == b'Memberships matched: 1\n'
         assert subprocess.check_output([*change, 'detach', '2', 'PAD']) == b'Memberships changed: 1\n'
+
+        # The same minimum applies to new and retained links. Only replacement drops omissions.
+        for mode in ('--upsert-minimum', '--replace-minimum'):
+            for value in ('0', '1000001', '1.5'):
+                invalid = subprocess.run([*study, '["PEN"]', mode, value], capture_output=True)
+                assert invalid.returncode == 2 and not invalid.stdout
+            failed = subprocess.run([*study, '["PEN","MISSING"]', mode, '6'], capture_output=True)
+            assert failed.returncode == 1 and not failed.stdout
+            assert connection.execute(snapshot).fetchall() == sorted(original + [(2, 'PEN', 3)])
+        partial = [*study, '["PEN","PAD"]', '--upsert-minimum', '5']
+        assert subprocess.check_output(partial) == b'Attached: 1\nMatched: 1\nDetached: 0\n'
+        assert subprocess.check_output(partial) == b'Attached: 0\nMatched: 2\nDetached: 0\n'
+        assert connection.execute(snapshot).fetchall() == sorted(original + [(2, 'PAD', 5), (2, 'PEN', 5)])
+        replace = [*study, '["PEN","pen"]', '--replace-minimum', '3']
+        assert subprocess.check_output(replace) == b'Attached: 1\nMatched: 1\nDetached: 2\n'
+        assert subprocess.check_output(replace) == b'Attached: 0\nMatched: 2\nDetached: 0\n'
+        assert connection.execute(snapshot).fetchall() == [(2, 'PEN', 3), (2, 'pen', 3)] + others
+        assert subprocess.check_output([*study, '["PEN","BOOK"]']) == b'Attached: 1\nDetached: 1\n'
         memberships = connection.execute('''
             SELECT p.code, i.sku FROM promotions p
             LEFT JOIN promotion_products m ON m.promotion_id = p.id
