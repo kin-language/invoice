@@ -10,9 +10,9 @@ final class Invoice
     #[DefaultValue(0)] public Int $discountCents;
     #[DefaultValue(null)] public ?LineItem $shipping;
 
-    public function updateCoupon(Map<String, ?String> $changes, Map<String, Int> $discounts): Invoice
+    public function updateCoupon(Option<?String> $coupon, Map<String, Int> $discounts): Invoice
     {
-        return match ($changes['coupon']) {
+        return match ($coupon) {
             None => $this,
             Some(null) => $this->with(discountCents: 0),
             Some(String $code) => $this->with(discountCents: $discounts[$code] ?? 0),

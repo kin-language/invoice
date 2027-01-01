@@ -41,7 +41,7 @@ $book = new LineItem(quantity: 3, name: 'BOOK: Notebook | A5 ruled', unitCents: 
 $pen = new LineItem(name: 'Pen', unitCents: 245, quantity: 2);
 $order = new Invoice(items: [$book, $pen]);
 $saleItems = $order->items->map(fn ($item) => $item->withCatalogDiscount($lineDiscounts));
-$sale = $order->with(items: $saleItems)->updateCoupon(['coupon' => 'WELCOME'], $invoiceDiscounts);
+$sale = $order->with(items: $saleItems)->updateCoupon(Option::some('WELCOME'), $invoiceDiscounts);
 
 echo $sale->foldLines<String>("Invoice\n", fn ($receipt, $item) {
     readonly (_, $name) = $item->catalogParts();
@@ -218,10 +218,10 @@ echo row('Zero quantity', (new LineItem('Pen', 245, quantity: 0))->total());
 $shipped = $sale->with(shipping: new LineItem('Delivery', 350));
 echo row('With shipping', $shipped->total());
 echo row('No invoice discount', $sale->total(applyInvoiceDiscount: false));
-echo row('Discount retained', $sale->updateCoupon([], $invoiceDiscounts)->total());
-echo row('Discount cleared', $sale->updateCoupon(['coupon' => null], $invoiceDiscounts)->total());
-echo row('VIP', $order->updateCoupon(['coupon' => 'VIP'], $invoiceDiscounts)->total());
-echo row('Unknown code', $order->updateCoupon(['coupon' => 'EXPIRED'], $invoiceDiscounts)->total());
+echo row('Discount retained', $sale->updateCoupon(Option::none(), $invoiceDiscounts)->total());
+echo row('Discount cleared', $sale->updateCoupon(Option::some(null), $invoiceDiscounts)->total());
+echo row('VIP', $order->updateCoupon(Option::some('VIP'), $invoiceDiscounts)->total());
+echo row('Unknown code', $order->updateCoupon(Option::some('EXPIRED'), $invoiceDiscounts)->total());
 
 echo "\nCatalog lookup\n";
 $catalog = [$book, $catalogPen, new LineItem('PAD: Sketchpad', 650)];
