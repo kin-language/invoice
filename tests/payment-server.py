@@ -3,7 +3,7 @@ import tempfile
 import time
 from contextlib import closing
 from http.client import HTTPConnection
-from payment_fixture import connect, create_payments
+from payment_fixture import check_locked_startup, connect, create_payments
 
 
 with tempfile.TemporaryDirectory(dir='build') as directory, connect(create_payments(directory, 'PAY-002')) as db:
@@ -19,7 +19,9 @@ with tempfile.TemporaryDirectory(dir='build') as directory, connect(create_payme
     denied = subprocess.run(base + [grant, '--allow-sqlite-read-scope=payments'], capture_output=True, timeout=3)
     assert denied.returncode == 2 and not denied.stdout
 
-    with subprocess.Popen(base + [grant, scope]) as server, closing(HTTPConnection('127.0.0.1', 8080, timeout=3)) as client:
+    command = base + [grant, scope]
+    check_locked_startup(f'{directory}/payments.db', command)
+    with subprocess.Popen(command) as server, closing(HTTPConnection('127.0.0.1', 8080, timeout=3)) as client:
         try:
             for _ in range(100):
                 try:
@@ -77,6 +79,7 @@ with tempfile.TemporaryDirectory(dir='build') as directory, connect(create_payme
             db.commit()
             check(path, 200, b'{"paid":true}')
             check(report, 200, b'{"status":"paid","receipts":["PAY-001","PAY-003"]}')
+            assert db.execute('PRAGMA wal_checkpoint(TRUNCATE)').fetchone() == (0, 0, 0)
             db.execute('DROP TABLE receipts')
             check(report, 500)
             check(path, 200, b'{"paid":true}')

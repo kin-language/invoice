@@ -7,7 +7,7 @@ import time
 from contextlib import closing, contextmanager
 from http.client import HTTPSConnection
 from pathlib import Path
-from payment_fixture import connect, create_payments
+from payment_fixture import check_locked_startup, connect, create_payments
 
 
 with tempfile.TemporaryDirectory(dir='/dev/shm') as directory:
@@ -64,6 +64,7 @@ with tempfile.TemporaryDirectory(dir='/dev/shm') as directory:
                 server.terminate()
                 assert server.wait(timeout=5) == 0
 
+    check_locked_startup(database, base + [sign, verify], env)
     with connect(database) as db, running(env):
         assert get('/samples') == {'titles': [], 'links': []}
         db.execute("INSERT INTO invoice_samples (id, title) VALUES (1, 'Unpublished')")
@@ -82,8 +83,12 @@ with tempfile.TemporaryDirectory(dir='/dev/shm') as directory:
         previous, = last['links']
         assert get(previous) == middle
         get('/samples', 403, method='HEAD')
+        db.execute('BEGIN IMMEDIATE')
         db.execute('UPDATE invoice_samples SET published = 0 WHERE id = 2')
+        assert get(forward) == middle
+        db.commit()
         assert get(forward + '&published=0')['titles'] == ['Clips', 'Ink']
+        assert db.execute('PRAGMA wal_checkpoint(TRUNCATE)').fetchone() == (0, 0, 0)
 
     with running({'SAMPLE_CURSOR_KEY': secrets.token_hex(32)}):
         get(forward, 400)

@@ -96,6 +96,7 @@ return match (Router::create([
 ])) {
     Err($failure) => ExitStatus::Failure,
     Ok($router) => match (Server::serveHttps(handle(...), router: $router, database: 'payments',
+        reuseReaders: true,
         cursorKey: 'SAMPLE_CURSOR_KEY', cursorRoute: 'samples.index', listen: '127.0.0.1:8445', identity: 'samples',
         maxConnections: 4, maxHandlers: 2, maxBodyBytes: 1024, handshakeTimeoutMs: 3000,
         readTimeoutMs: 5000, writeTimeoutMs: 5000, drainTimeoutMs: 2000)) {

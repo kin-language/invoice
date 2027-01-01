@@ -582,6 +582,8 @@ kin build bin/payment-server.kin
 python3 tests/payment-server.py
 ```
 
+Both this listener and the [signed HTTPS listener](bin/signed-samples.kin) set `reuseReaders: true`. Kin opens one SQLite reader for each of the two handlers before binding the port. If either open fails, the server exits without serving requests, including `/health`. Shutdown closes both readers after active work finishes.
+
 The test starts the listener with these four grants, then stops it and removes the database. To run it yourself with a private local WAL database matching the fixture, replace `PATH`:
 
 ```sh
@@ -591,7 +593,7 @@ The test starts the listener with these four grants, then stops it and removes t
     --allow-http-sqlite-read-scope=payments@http://127.0.0.1:8080
 ```
 
-Kin checks each `Query::table` read against the payments migrations when compiling the listener. `GET /invoices/INV-001/status` uses `$db->liveOne<PaymentInvoice>` and returns only the boolean paid flag, never the database ID. It returns `{"paid":false}` until the payment commits. The next request sees `{"paid":true}` even on the same connection. `GET /health` returns 204 without querying SQLite.
+Kin checks each `Query::table` read against the payments migrations when compiling the listener. Each independent read gets a fresh snapshot on the reused SQLite connection. `GET /invoices/INV-001/status` uses `$db->liveOne<PaymentInvoice>` and returns only the boolean paid flag, never the database ID. It returns `{"paid":false}` until the payment commits. The next request sees `{"paid":true}` even on the same connection. `GET /health` returns 204 without querying SQLite.
 
 `GET /invoices/INV-001/report` reads the paid flag and up to 100 ordered receipt references in one `$db->readTransaction` snapshot. The fixture returns `{"status":"unpaid","receipts":[]}` before commit and `{"status":"paid","receipts":["PAY-001","PAY-003"]}` afterward. Both invoice routes expose only `INV-001` and return 404 if it is missing.
 

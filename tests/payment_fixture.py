@@ -11,6 +11,14 @@ def connect(db):
     return closing(connection)
 
 
+def check_locked_startup(db, command, env=None):
+    # The database is valid, but no worker can open a reader yet.
+    with connect(db) as lock:
+        lock.executescript('PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE; SELECT * FROM invoices;')
+        blocked = subprocess.run(command, env=env, capture_output=True, timeout=5)
+        assert blocked.returncode == 1 and not blocked.stdout
+
+
 def create_payments(directory, reference):
     db = Path(directory) / 'payments.db'
     with connect(db) as connection:
