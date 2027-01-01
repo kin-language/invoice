@@ -4,6 +4,7 @@ use Kin\Database\Query;
 use Kin\Database\ReadTransactionFailure;
 use Kin\Database\Sqlite;
 use Kin\Database\SqliteFailure;
+use Kin\Database\SqliteLiveFailure;
 use Kin\IO\Stderr;
 
 enum ProductRelation
@@ -24,8 +25,37 @@ enum ProductRelation
     public List<QuotedQuantity> $lines;
 }
 
+#[Row] #[Record] final class LineCounts
+{
+    public String $sku;
+    public Int $total;
+    public Int $multiUnit;
+}
+
 #[Effects(Effect::Args, Effect::SqliteLiveRead, Effect::SqliteReadScope, Effect::Stdout, Effect::Stderr)]
 $args = Args::all();
+if ($args == ['--counts']) {
+    $counts = Sqlite::liveAll<LineCounts>('catalog', Query::table('products')->orderBy('sku')
+        ->withCount(total: ProductRelation::Lines,
+            multiUnit: ProductRelation::Lines->where('quantity', '>=', 2)), maxRows: 100);
+    ($stats, $failureMessage) = match ($counts) {
+        Ok($items) => ($items, ''),
+        Err(SqliteLiveFailure::Busy) => ([], "Catalog database busy.\n"),
+        Err(SqliteLiveFailure::Read($reason)) => ([], match ($reason == SqliteFailure::TooManyRows) {
+            true => "Catalog exceeds 100 products.\n",
+            false => "Could not count quote lines.\n",
+        }),
+    };
+    if (!$failureMessage->isEmpty()) {
+        Stderr::write($failureMessage);
+        return ExitStatus::Failure;
+    }
+    if ($stats->isEmpty()) { echo "No products.\n"; }
+    foreach ($stats as $stat) {
+        echo "{$stat->sku}: total={$stat->total}, multi-unit={$stat->multiUnit}\n";
+    }
+    return ExitStatus::Success;
+}
 $multiUnit = $args == ['--multi-unit'];
 $mode = $args[0] ?? '';
 ?String $anchor = match ($args[1]) { Some($value) => $value, None => null };
@@ -33,7 +63,7 @@ $backward = $mode == '--before';
 $paged = $args == ['--page'] || (($backward || $mode == '--after') && $args->count() == 2);
 if ((!$args->isEmpty() && !$multiUnit && !$paged) ||
     ($anchor != null && ($anchor->isEmpty() || $anchor->byteLength() > 32))) {
-    Stderr::write("Usage: catalog-usage --allow-sqlite-live-read=catalog=PATH --allow-sqlite-read-scope=catalog [-- --multi-unit|--page|--after SKU|--before SKU]\n");
+    Stderr::write("Usage: catalog-usage --allow-sqlite-live-read=catalog=PATH --allow-sqlite-read-scope=catalog [-- --counts|--multi-unit|--page|--after SKU|--before SKU]\n");
     return ExitStatus::Usage;
 }
 $result = Sqlite::readTransaction<(List<ProductUsage>, ?String), String>('catalog', fn ($tx) {

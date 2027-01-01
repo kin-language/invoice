@@ -16,9 +16,11 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
     quote = ['./build/catalog-quote', f'--allow-sqlite-live-read=catalog={db}']
     catalog = ['./build/catalog', f'--allow-sqlite-live-read=catalog={db}']
     usage = ['./build/catalog-usage', catalog[1], '--allow-sqlite-read-scope=catalog']
+    counts = [*usage, '--', '--counts']
     audit = ['./build/catalog-audit', *usage[1:]]
     assert subprocess.check_output(audit) == b''
     assert subprocess.check_output(usage) == b'No products.\n'
+    assert subprocess.check_output(counts) == b'No products.\n'
     assert subprocess.check_output(catalog, timeout=10) == b'No products.\n'
     with closing(sqlite3.connect(db, isolation_level=None)) as connection:
         connection.execute('PRAGMA foreign_keys=ON')
@@ -90,6 +92,13 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
             '01: none\n1: none\nBOOK: none\nPAD: none\n'
             'PEN: Q-008 × 5, Q-009 × 4, Q-003 × 4, Q-001 × 2\n'
             f'{boundary}: none\npen: Q-001 × 3\n')
+        totals = connection.execute('''
+            SELECT p.sku, COUNT(l.id), COUNT(l.id) FILTER (WHERE l.quantity >= 2)
+            FROM products p LEFT JOIN quote_lines l ON l.sku = p.sku
+            GROUP BY p.sku ORDER BY p.sku
+        ''')
+        assert subprocess.check_output(counts, text=True) == ''.join(
+            f'{sku}: total={total}, multi-unit={multi_unit}\n' for sku, total, multi_unit in totals)
 
         # Two PEN lines on Q-001 have different quantities and independent discounts.
         discount = 'INSERT INTO line_discounts (line_id, cents) VALUES (?, ?)'
@@ -133,3 +142,11 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         over_page = subprocess.run([*page, '--page'], capture_output=True)
         assert over_page.returncode == 1 and not over_page.stdout
         assert over_page.stderr == b'Page exceeds 998 quote lines.\n'
+
+        # The 1,000 underlying lines do not consume the 100-product result budget.
+        connection.executemany(product, [(f'EXTRA-{i}', 1) for i in range(93)])
+        summary = subprocess.check_output(counts, text=True).splitlines()
+        assert len(summary) == 100 and summary[0] == '01: total=500, multi-unit=499'
+        connection.execute(product, ('ONE-MORE', 1))
+        failed = subprocess.run(counts, capture_output=True)
+        assert failed.returncode == 1 and not failed.stdout and failed.stderr == b'Catalog exceeds 100 products.\n'
