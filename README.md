@@ -589,6 +589,7 @@ The fixture supplies these four database grants alongside the HTTPS listener and
 kin build bin/record-payment.kin
 kin build bin/outstanding.kin
 kin build bin/payment-report.kin
+kin build bin/deliveries.kin
 python3 tests/payment.py
 ```
 
@@ -601,6 +602,23 @@ The fixture grants `--allow-sqlite-write=payments=PATH` and `--allow-sqlite-tran
 The fixture first assigns `PAY-001` to another invoice. The insert fails, and the closure deliberately handles that error by returning `Ok(0)`. Kin still reports the constraint failure to the caller and rolls back the paid flag. Next, an existing receipt for `INV-001` makes the new receipt exceed `maxRows: 1`. Kin returns `TransactionFailure::Read` and rolls back both writes.
 
 With the conflicts removed, both writes commit and the command prints `Receipts recorded: 1`. A repeat attempt finds no outstanding invoice and aborts before inserting another receipt. The fixture checks both tables and removes the temporary database. No payment service is involved.
+
+## Check billing and shipping destinations together
+
+[deliveries](bin/deliveries.kin) lists up to 100 deliveries by ID. The [fourth payments migration](database/migrations/payments/0004_create_deliveries.kin) links each delivery to an invoice and uses two foreign keys into `addresses`. The demo stores only labels, not postal details.
+
+```sh
+./build/deliveries --allow-sqlite-live-read=payments=PATH --allow-sqlite-read-scope=payments
+```
+
+```text
+Delivery 3 (invoice 42): bill to Office, ship to Depot
+Delivery 4 (invoice 17): bill to Office, pickup
+Delivery 5 (invoice 17): bill to Depot, ship to Office
+Delivery 6 (invoice 42): bill to Office, ship to Office
+```
+
+Two chained `with()` calls load billing and shipping independently in one snapshot. A null `shipping_id` means pickup, even when every delivery has a billing address. Run `kin permissions bin/deliveries.kin` to see the two paths. The [payment fixture](tests/payment.py) checks pickup, swapped and shared addresses, and rejection of a 101st delivery before any output.
 
 ## List outstanding invoices without a writer grant
 

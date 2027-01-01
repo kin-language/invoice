@@ -1,0 +1,17 @@
+use Kin\Database\Schema;
+
+return [
+    Schema::create('addresses', [
+        Schema::id('id'),
+        Schema::text('label'),
+    ]),
+    Schema::create('deliveries', [
+        Schema::id('id'),
+        Schema::foreignId('invoice_id', 'invoices', 'id'),
+        Schema::foreignId('billing_id', 'addresses', 'id'),
+        Schema::foreignId('shipping_id', 'addresses', 'id', nullable: true),
+    ]),
+    Schema::index('deliveries', 'deliveries_by_invoice', ['invoice_id']),
+    Schema::index('deliveries', 'deliveries_by_billing', ['billing_id']),
+    Schema::index('deliveries', 'deliveries_by_shipping', ['shipping_id']),
+];

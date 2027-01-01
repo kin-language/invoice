@@ -28,6 +28,7 @@ python3 tests/renumber.py
 "${KIN:-kin}" build bin/record-payment.kin
 "${KIN:-kin}" build bin/outstanding.kin
 "${KIN:-kin}" build bin/payment-report.kin
+"${KIN:-kin}" build bin/deliveries.kin
 python3 tests/payment.py
 
 "${KIN:-kin}" build bin/check-payment-link.kin

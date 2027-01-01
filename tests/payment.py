@@ -13,7 +13,24 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
     scope = '--allow-sqlite-read-scope=payments'
     outstanding = ['./build/outstanding', live]
     report = ['./build/payment-report', live, scope]
+    deliveries = ['./build/deliveries', live, scope]
     with connect(db) as connection:
+        assert subprocess.check_output(deliveries) == b'No deliveries.\n'
+        connection.execute("INSERT INTO addresses VALUES (1, 'Office'), (2, 'Depot')")
+        connection.execute('INSERT INTO deliveries VALUES (4, 17, 1, NULL)')
+        pickup = b'Delivery 4 (invoice 17): bill to Office, pickup\n'
+        assert subprocess.check_output(deliveries) == pickup
+        connection.execute('INSERT INTO deliveries VALUES (3, 42, 1, 2), (5, 17, 2, 1), (6, 42, 1, 1)')
+        assert subprocess.check_output(deliveries) == (
+            b'Delivery 3 (invoice 42): bill to Office, ship to Depot\n' + pickup +
+            b'Delivery 5 (invoice 17): bill to Depot, ship to Office\n'
+            b'Delivery 6 (invoice 42): bill to Office, ship to Office\n')
+        connection.executemany('INSERT INTO deliveries VALUES (?, 17, 1, 2)', [(i,) for i in range(7, 103)])
+        assert len(subprocess.check_output(deliveries).splitlines()) == 100
+        connection.execute('INSERT INTO deliveries VALUES (103, 42, 2, NULL)')
+        failed = subprocess.run(deliveries, capture_output=True)
+        assert failed.returncode == 1 and not failed.stdout and failed.stderr == b'Report exceeds 100 deliveries.\n'
+
         for statement in (
             "INSERT INTO invoices (number, paid) VALUES ('INV-001', 1)",
             'UPDATE invoices SET paid = -1 WHERE id = 17',

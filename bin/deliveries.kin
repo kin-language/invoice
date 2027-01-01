@@ -1,0 +1,55 @@
+use Kin\Cli\ExitStatus;
+use Kin\Database\Query;
+use Kin\Database\ReadTransactionFailure;
+use Kin\Database\Sqlite;
+use Kin\Database\SqliteFailure;
+use Kin\IO\Stderr;
+
+enum DeliveryRelation
+{
+    #[BelongsTo('deliveries.billing_id', 'addresses.id')]
+    case Billing;
+
+    #[BelongsTo('deliveries.shipping_id', 'addresses.id')]
+    case Shipping;
+}
+
+#[Row] #[Record] final class Address
+{
+    public String $label;
+}
+
+#[Row] #[Record] final class Delivery
+{
+    public Int $id;
+    public Int $invoice_id;
+    public Option<Address> $billing;
+    public Option<Address> $shipping;
+}
+
+#[Effects(Effect::SqliteLiveRead, Effect::SqliteReadScope, Effect::Stdout, Effect::Stderr)]
+$result = Sqlite::readTransaction<List<Delivery>, String>('payments', fn ($tx) {
+    return $tx->all<Delivery>(Query::table('deliveries')->orderBy('id')
+        ->with(billing: DeliveryRelation::Billing, maxRows: 100)
+        ->with(shipping: DeliveryRelation::Shipping, maxRows: 100), maxRows: 100);
+});
+($deliveries, $error) = match ($result) {
+    Ok($rows) => ($rows, ''),
+    Err(ReadTransactionFailure::Busy) => ([], "Payments database busy.\n"),
+    Err(ReadTransactionFailure::Read($reason)) => ([], match ($reason == SqliteFailure::TooManyRows) {
+        true => "Report exceeds 100 deliveries.\n",
+        false => "Could not read deliveries.\n",
+    }),
+    Err($failure) => ([], "Could not read deliveries.\n"),
+};
+if (!$error->isEmpty()) {
+    Stderr::write($error);
+    return ExitStatus::Failure;
+}
+if ($deliveries->isEmpty()) { echo "No deliveries.\n"; }
+foreach ($deliveries as $delivery) {
+    $bill = match ($delivery->billing) { Some($address) => $address->label, None => 'missing' };
+    $ship = match ($delivery->shipping) { Some($address) => "ship to {$address->label}", None => 'pickup' };
+    echo "Delivery {$delivery->id} (invoice {$delivery->invoice_id}): bill to {$bill}, {$ship}\n";
+}
+return ExitStatus::Success;
