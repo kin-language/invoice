@@ -330,7 +330,15 @@ printf '%s' 'action=clear' | ./build/coupon --allow-stdin
 
 The [checkout example](bin/checkout.kin) reads a URL-encoded form of up to 4,096 bytes. Send one to six lines, each with a SKU and a quantity from 1 to 50. The [catalog](src/Billing/PublicPrices.kin) sets prices for `PEN`, `BOOK`, `PAD` and `ERASER`. Checkout rejects unknown SKUs and submitted prices.
 
-Run `kin inputs bin/checkout.kin` to inspect the JSON declarations without running checkout. Find `Checkout`, then follow `items[*]` to `LineInput` for the SKU normalization steps and quantity range. Submit a numeric index such as `items[0][sku]`, never `*`. The report includes all loaded input records, so the unrelated `App\Billing\SampleQuery` also appears. Use `kin inputs --no-dev bin/checkout.kin` to exclude development autoloads.
+Run `kin inputs bin/checkout.kin` to inspect the JSON declarations without running checkout. Use `kin inputs --no-dev bin/checkout.kin` to exclude development autoloads. With `jq`, find the validation roots declared in the checkout script:
+
+```sh
+kin inputs bin/checkout.kin | jq -r '.[] | select(.validationRoot and .file == "bin/checkout.kin") | .record'
+```
+
+This prints `Checkout`. Kin marks a record as `validationRoot` when it checks a `validate` call targeting that record. The autoloaded `App\Billing\SampleQuery` also has such a call, even though checkout never runs it. The file filter selects where the record is declared.
+
+In the full report, follow `Checkout`’s `items[*]` to `LineInput` for the SKU normalization steps and quantity range. `LineInput` and `Address` are nested records here, so both have `validationRoot: false`. Submit a numeric index such as `items[0][sku]`, never `*`.
 
 ```sh
 kin build bin/checkout.kin
