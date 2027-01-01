@@ -418,12 +418,26 @@ To build just this command, run `kin build bin/import-file.kin`. Replace `build/
 
 ```sh
 kin build bin/catalog-quote.kin
+kin build bin/catalog.kin
 python3 tests/catalog.py
 ```
 
 The fixture applies the [catalog migration](database/migrations/catalog/0001_create_catalog.kin) to a fresh temporary WAL database. Two pens at 245 cents and a notebook at 1,299 cents total 1,789 cents. The fixture then changes the price and checks that `PEN` and `pen` still identify different products.
 
-`Schema::stringId('sku', maxBytes: 32)` requires 1 to 32 UTF-8 bytes. `Schema::foreignStringId('sku', 'products', 'sku')` inherits that limit. The command needs only `--allow-sqlite-live-read=catalog=PATH`. It joins up to 1,000 lines to products by SKU in one read, ordered by line ID. Kin requires an integer ID as the final cursor key, so a product SKU alone cannot serve as a page cursor.
+`Schema::stringId('sku', maxBytes: 32)` requires 1 to 32 UTF-8 bytes. `Schema::foreignStringId('sku', 'products', 'sku')` inherits that limit. The command needs only `--allow-sqlite-live-read=catalog=PATH`. It joins up to 1,000 lines to products by SKU in one read, ordered by line ID.
+
+## Browse the catalog by SKU or price
+
+[catalog](bin/catalog.kin) reads two products per page from the same WAL database. A blank line separates pages. Use `--backward` to start at the end and visit earlier pages, keeping each page in ascending order.
+
+```sh
+./build/catalog --allow-sqlite-live-read=catalog=PATH
+./build/catalog --allow-sqlite-live-read=catalog=PATH -- --backward
+./build/catalog --allow-sqlite-live-read=catalog=PATH -- --price
+./build/catalog --allow-sqlite-live-read=catalog=PATH -- --price --backward
+```
+
+By default, `StringPage<Product>` supplies a `?String` position for the next page. SKUs compare byte for byte, so `01` and `1` stay distinct. `--price` uses the [price index](database/migrations/catalog/0002_index_product_prices.kin) and a `StringIdCursor<Int>` holding both cents and SKU. That keeps equal prices in SKU order across page boundaries. Both modes pass `next` to `after:` or `previous` to `before:` until the position is null. Each live read sees the latest committed data, so repricing during a walk can move a product between pages.
 
 ## Read a SQLite snapshot
 

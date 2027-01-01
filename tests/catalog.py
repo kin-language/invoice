@@ -13,9 +13,11 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
     subprocess.run([os.environ.get('KIN') or 'kin', 'migrate', 'apply', 'catalog',
                     f'--allow-sqlite-migrate=catalog={db}'], check=True)
     quote = ['./build/catalog-quote', f'--allow-sqlite-live-read=catalog={db}']
+    catalog = ['./build/catalog', f'--allow-sqlite-live-read=catalog={db}']
+    assert subprocess.check_output(catalog, timeout=10) == b'No products.\n'
     with closing(sqlite3.connect(db, isolation_level=None)) as connection:
         connection.execute('PRAGMA foreign_keys=ON')
-        boundary = '🖊' * 8
+        boundary = 'SKU-' + '🖊' * 7
         product = 'INSERT INTO products (sku, unit_cents) VALUES (?, ?)'
         line = 'INSERT INTO quote_lines (quote_number, sku, quantity) VALUES (?, ?, ?)'
         connection.executemany(product, [('PEN', 245), ('BOOK', 1299), ('pen', 10), (boundary, 1)])
@@ -44,3 +46,16 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         connection.execute("UPDATE products SET unit_cents = 250 WHERE sku = 'PEN'")
         assert subprocess.check_output(quote) == (
             b'PEN: 500 cents\nBOOK: 1299 cents\npen: 30 cents\nQ-001: 1829 cents\n')
+
+        # Split a price tie across pages. The max-length SKU anchors a forward page.
+        connection.executemany(product, [('1', 250), ('01', 250), ('PAD', 250)])
+        prices = {'01': 250, '1': 250, 'BOOK': 1299, 'PAD': 250, 'PEN': 250, 'pen': 10, boundary: 1}
+        for flags, pages in [
+            ([], [('01', '1'), ('BOOK', 'PAD'), ('PEN', boundary), ('pen',)]),
+            (['--backward'], [(boundary, 'pen'), ('PAD', 'PEN'), ('1', 'BOOK'), ('01',)]),
+            (['--price'], [(boundary, 'pen'), ('01', '1'), ('PAD', 'PEN'), ('BOOK',)]),
+            (['--price', '--backward'], [('PEN', 'BOOK'), ('1', 'PAD'), ('pen', '01'), (boundary,)]),
+        ]:
+            expected = '\n'.join(''.join(f'{sku}: {prices[sku]} cents\n' for sku in page) for page in pages)
+            command = [*catalog, '--', *flags] if flags else catalog
+            assert subprocess.check_output(command, text=True, timeout=10) == expected

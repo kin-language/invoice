@@ -1,0 +1,64 @@
+use Kin\Cli\Args;
+use Kin\Cli\ExitStatus;
+use Kin\Database\Query;
+use Kin\Database\Sqlite;
+use Kin\Database\StringIdCursor;
+use Kin\IO\Stderr;
+use function App\Billing\row;
+
+#[Row] #[Record] final class Product
+{
+    public String $sku;
+    public Int $unit_cents;
+}
+
+#[Effects(Effect::Args, Effect::SqliteLiveRead, Effect::Stdout, Effect::Stderr)]
+$args = Args::all();
+$price = $args == ['--price'] || $args == ['--price', '--backward'];
+$backward = $args == ['--backward'] || $args == ['--price', '--backward'];
+if (!$args->isEmpty() && !$price && !$backward) {
+    Stderr::write("Usage: catalog --allow-sqlite-live-read=catalog=PATH [-- [--price] [--backward]]\n");
+    return ExitStatus::Usage;
+}
+?String $sku = null;
+?StringIdCursor<Int> $position = null;
+while (true) {
+    (List<Product>, ?String, ?StringIdCursor<Int>, Bool) $result = match ($price) {
+        true => match ($backward) {
+            true => match (Sqlite::livePage<Product>('catalog',
+                Query::table('products')->orderBy('unit_cents')->orderBy('sku'), size: 2, before: $position)) {
+                Ok($page) => ($page->items, null, $page->previous, false),
+                Err($reason) => ([], null, null, true),
+            },
+            false => match (Sqlite::livePage<Product>('catalog',
+                Query::table('products')->orderBy('unit_cents')->orderBy('sku'), size: 2, after: $position)) {
+                Ok($page) => ($page->items, null, $page->next, false),
+                Err($reason) => ([], null, null, true),
+            },
+        },
+        false => match ($backward) {
+            true => match (Sqlite::livePage<Product>('catalog',
+                Query::table('products')->orderBy('sku'), size: 2, before: $sku)) {
+                Ok($page) => ($page->items, $page->previous, null, false),
+                Err($reason) => ([], null, null, true),
+            },
+            false => match (Sqlite::livePage<Product>('catalog',
+                Query::table('products')->orderBy('sku'), size: 2, after: $sku)) {
+                Ok($page) => ($page->items, $page->next, null, false),
+                Err($reason) => ([], null, null, true),
+            },
+        },
+    };
+    ($items, $nextSku, $nextPosition, $failed) = $result;
+    if ($failed) {
+        Stderr::write("Could not read catalog.\n");
+        return ExitStatus::Failure;
+    }
+    if ($items->isEmpty()) { echo "No products.\n"; }
+    foreach ($items as $product) { echo row($product->sku, $product->unit_cents); }
+    $sku = $nextSku;
+    $position = $nextPosition;
+    if ($sku == null && $position == null) { break; }
+    echo "\n";
+}
+return ExitStatus::Success;
