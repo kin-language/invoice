@@ -70,14 +70,18 @@ function row(String $label, Int $cents): String
 }
 
 #[Pure]
-function previewInvoice(String $text, String $format): Result<String, JsonFailure>
+function previewInvoice(String $text, String $format): Result<String, List<JsonFailure>>
 {
-    $invoice = Json::decode<Invoice>($text)?;
+    $invoice = Json::validate<Invoice>($text)?;
     if ($format == 'cents') {
         $total = $invoice->total();
         return Ok("{$total}\n");
     }
-    $json = Json::encode($invoice)?;
+    Result<String, List<JsonFailure>> $encoded = match (Json::encode($invoice)) {
+        Ok($value) => Ok($value),
+        Err($failure) => Err([$failure]),
+    };
+    $json = $encoded?;
     if ($format == 'json') { return Ok("{$json}\n"); }
     return Ok("{$json}\n" . row('Imported total', $invoice->total()));
 }
@@ -87,12 +91,18 @@ function renderInvoice(String $text, String $format = 'preview'): (Bool, String)
 {
     return match (previewInvoice($text, $format)) {
         Ok($preview) => (true, $preview),
-        Err(JsonFailure::WrongType($path)) => (false, "Wrong type at {$path}\n"),
-        Err(JsonFailure::MissingField($path)) => (false, "Missing field at {$path}\n"),
-        Err(JsonFailure::UnknownField($path)) => (false, "Unknown field at {$path}\n"),
-        Err(JsonFailure::DuplicateKey($path)) => (false, "Duplicate key at {$path}\n"),
-        Err(JsonFailure::Validation($path, $reason)) => (false, "{$reason} at {$path}\n"),
-        Err($error) => (false, "Invalid invoice JSON.\n"),
+        Err($errors) => (false, $errors->map(fn ($error) => match ($error) {
+            JsonFailure::WrongType($path) => "Wrong type at {$path}\n",
+            JsonFailure::MissingField($path) => "Missing field at {$path}\n",
+            JsonFailure::UnknownField($path) => "Unknown field at {$path}\n",
+            JsonFailure::DuplicateKey($path) => "Duplicate key at {$path}\n",
+            JsonFailure::Validation($path, $reason) => "{$reason} at {$path}\n",
+            JsonFailure::ResourceLimit => "Invoice JSON exceeds validation limits.\n",
+            JsonFailure::Syntax($at) => "Invalid invoice JSON.\n",
+            JsonFailure::NumberRange($path) => "Number out of range at {$path}\n",
+            JsonFailure::UnknownEnum($path) => "Unknown enum at {$path}\n",
+            JsonFailure::InvalidDecimal($path) => "Invalid decimal at {$path}\n",
+        })->join('')),
     };
 }
 

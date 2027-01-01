@@ -94,6 +94,7 @@ JSON import
 {"items":[{"name":"Pen","unitCents":245,"quantity":1,"discountCents":0}],"discountCents":25,"shipping":null}
 Imported total: 220 cents
 Wrong type at /items/0/unitCents
-Missing field at /items/0/unitCents
+Json::Range at /items/1/quantity
+Missing field at /items/1/unitCents
 Unknown field at /shipping/qty
 Duplicate key at /discountCents

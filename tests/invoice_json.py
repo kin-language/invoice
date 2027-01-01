@@ -19,3 +19,14 @@ check({'shipping': dict(line, name='🖊' * 256)}, error='Json::MaxCodePoints at
 for field, value in [('unitCents', 1000000000), ('quantity', 1000001), ('discountCents', -1)]:
     check({'items': [line, {**line, field: value}]}, error=f'Json::Range at /items/1/{field}')
 check({'discountCents': -1}, error='Json::Range at /discountCents')
+check({'items': [{'name': 'Pen', 'unitCents': '245'}, {'quantity': -1}], 'shipping': {}}, error=(
+    'Wrong type at /items/0/unitCents\n'
+    'Json::Range at /items/1/quantity\n'
+    'Missing field at /items/1/name\n'
+    'Missing field at /items/1/unitCents\n'
+    'Missing field at /shipping/name\n'
+    'Missing field at /shipping/unitCents'
+))
+check({'items': [{}], 'extra': True}, error='Unknown field at /extra')
+check({'items': [False] * 16}, error='\n'.join(f'Wrong type at /items/{i}' for i in range(16)))
+check({'items': [False] * 17}, error='Invoice JSON exceeds validation limits.')

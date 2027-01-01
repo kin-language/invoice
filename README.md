@@ -379,6 +379,20 @@ The importer reads one UTF-8 JSON invoice up to 1 MiB. On success it prints the 
 
 JSON invoices accept 0 to 4,096 items plus optional shipping. Each line, including shipping, allows up to 255 Unicode code points in its name and a quantity from 0 to 1,000,000. Unit prices and all discounts range from 0 to 999,999,999 cents. Even the largest invoice fits in a signed 64-bit total. Kin checks these bounds when decoding and encoding JSON, including on the HTTPS routes. The importer reports the failed rule and field, for example `Json::Range at /items/0/quantity`.
 
+`Json::validate<Invoice>()` reports multiple issues in one pass. Try two invalid lines:
+
+```sh
+printf '%s\n' '{"items":[{"name":"Pen","unitCents":"245"},{"name":"Book","quantity":-1}]}' | ./build/import --allow-stdin
+```
+
+```text
+Wrong type at /items/0/unitCents
+Json::Range at /items/1/quantity
+Missing field at /items/1/unitCents
+```
+
+Indexes start at zero. Missing fields appear when their object closes. More than 16 issues produce a single limit error. Malformed JSON, duplicate keys and unknown fields also replace earlier diagnostics. The importer never prints a partial invoice.
+
 Choose an output format after the `--` separator. `--format=preview` is the default. `--format=json` prints only the invoice with defaults, so another command can read it. `--format=cents` prints only the integer total. This pipeline prints `465`:
 
 ```sh

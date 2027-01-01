@@ -249,8 +249,7 @@ foreach ($byPrice as $product) {
 echo "\nJSON import\n";
 foreach ([
     '{"discountCents":25,"items":[{"name":"Pen","unitCents":245}]}',
-    '{"items":[{"name":"Pen","unitCents":"245"}]}',
-    '{"items":[{"name":"Pen"}]}',
+    '{"items":[{"name":"Pen","unitCents":"245"},{"name":"Book","quantity":-1}]}',
     '{"shipping":{"name":"Delivery","unitCents":350,"qty":1}}',
     '{"discountCents":25,"discountCents":50}'
 ] as $text) {
