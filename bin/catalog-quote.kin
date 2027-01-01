@@ -1,0 +1,42 @@
+use App\Billing\Invoice;
+use App\Billing\LineItem;
+use Kin\Cli\ExitStatus;
+use Kin\Database\Query;
+use Kin\Database\Sqlite;
+use Kin\IO\Stderr;
+use function App\Billing\row;
+
+#[Row] #[Record] final class QuoteLine
+{
+    public String $sku;
+    public Int $quantity;
+    public Int $unitCents;
+}
+
+#[Effects(Effect::SqliteLiveRead, Effect::Stdout, Effect::Stderr)]
+?List<QuoteLine> $lines = match (Sqlite::liveAll<QuoteLine>(
+    'catalog',
+    Query::table('quote_lines')
+        ->join('products', 'quote_lines.sku', 'products.sku')
+        ->where('quote_lines.quote_number', 'Q-001')
+        ->orderBy('quote_lines.id')
+        ->select(sku: 'products.sku', quantity: 'quote_lines.quantity', unitCents: 'products.unit_cents'),
+    maxRows: 1000,
+)) {
+    Ok($rows) => $rows,
+    Err($failure) => null,
+};
+if ($lines == null) {
+    Stderr::write("Could not price quote.\n");
+    return ExitStatus::Failure;
+}
+if ($lines->isEmpty()) {
+    Stderr::write("No lines for Q-001.\n");
+    return ExitStatus::Failure;
+}
+$items = $lines->map(fn ($line) => new LineItem(
+    name: $line->sku, unitCents: $line->unitCents, quantity: $line->quantity,
+));
+foreach ($items as $item) { echo row($item->name, $item->total()); }
+echo row('Q-001', (new Invoice(items: $items))->total());
+return ExitStatus::Success;

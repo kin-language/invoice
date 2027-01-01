@@ -412,6 +412,19 @@ Success is silent (status 0). Missing, empty and oversized values produce the sa
 
 To build just this command, run `kin build bin/import-file.kin`. Replace `build/normalized.json` with your file path, relative to the launch directory or absolute. A missing or incorrect grant exits with status 2. Invalid invoice data exits with status 1.
 
+## Price a quote by SKU
+
+[catalog-quote](bin/catalog-quote.kin) prices `Q-001` at current catalog prices. Quote lines store the SKU and quantity, so changing a product price changes the next quote. Keep issued invoices separate: their recorded prices should stay fixed.
+
+```sh
+kin build bin/catalog-quote.kin
+python3 tests/catalog.py
+```
+
+The fixture applies the [catalog migration](database/migrations/catalog/0001_create_catalog.kin) to a fresh temporary WAL database. Two pens at 245 cents and a notebook at 1,299 cents total 1,789 cents. The fixture then changes the price and checks that `PEN` and `pen` still identify different products.
+
+`Schema::stringId('sku', maxBytes: 32)` requires 1 to 32 UTF-8 bytes. `Schema::foreignStringId('sku', 'products', 'sku')` inherits that limit. The command needs only `--allow-sqlite-live-read=catalog=PATH`. It joins up to 1,000 lines to products by SKU in one read, ordered by line ID. Kin requires an integer ID as the final cursor key, so a product SKU alone cannot serve as a page cursor.
+
 ## Read a SQLite snapshot
 
 [import-sqlite](bin/import-sqlite.kin) uses `Query::table('invoice_lines')->where('invoice_number', $number)` to read up to 1,000 lines for `INV-001`. Kin checks the filter and `InvoiceLine` fields against the billing migrations at compile time, without opening a database. The row names match SQLite exactly, so the importer maps `unit_cents` and `discount_cents` to the `LineItem` fields `unitCents` and `discountCents`. Run this from the project root:

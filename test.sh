@@ -14,6 +14,8 @@ diff -u expected.txt build/actual.txt
 "${KIN:-kin}" check bin/signed-samples.kin
 "${KIN:-kin}" check bin/draft-server.kin
 
+"${KIN:-kin}" build bin/catalog-quote.kin
+python3 tests/catalog.py
 "${KIN:-kin}" build bin/import-sqlite.kin
 "${KIN:-kin}" build bin/discount-report.kin
 python3 tests/sqlite.py
