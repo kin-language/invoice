@@ -9,6 +9,12 @@ use Kin\IO\Stderr;
 
 enum PaymentError { case NotOutstanding; case VerificationFailed; }
 
+enum InvoiceRelation
+{
+    #[HasMany('invoices.id', 'receipts.invoice_id')]
+    case Receipts;
+}
+
 #[Effects(Effect::SqliteWrite, Effect::SqliteTransactionRead, Effect::Stdout, Effect::Stderr)]
 $number = 'INV-001';
 $reference = 'PAY-001';
@@ -28,7 +34,7 @@ $result = Sqlite::transaction<Int, PaymentError>(
         }
         // Even a handled insert failure forces the outer transaction to roll back.
         $receipts = match ($tx->execute(
-            Query::table('receipts')->insert(reference: $reference, invoice_id: $invoice->id),
+            InvoiceRelation::Receipts->create(parent: $invoice->id, row: new Receipt($reference)),
         )) {
             Ok($count) => $count,
             Err($error) => 0,

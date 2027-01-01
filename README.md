@@ -470,6 +470,17 @@ Starting with `PEN` and `BOOK`, `--upsert-minimum` uses `upsertPivotValues()` to
 
 Supply 1 to 100 distinct SKUs and a minimum from 1 to 1000000. Replacement also limits current memberships to 100. `Matched` counts existing links even when the minimum stays the same. Repeating either command immediately reports `Attached: 0`, `Matched: 2`, `Detached: 0`.
 
+## Set a different minimum for each SKU
+
+Use the plural flags with 1 to 100 JSON records. Each SKU must be distinct and each minimum must be an integer from 1 to 1000000.
+
+```sh
+./build/sync-promotion --allow-sqlite-write=catalog=PATH --allow-sqlite-transaction-read=catalog -- 2 '[{"sku":"PEN","minimum":7},{"sku":"PAD","minimum":2}]' --upsert-minimums
+./build/sync-promotion --allow-sqlite-write=catalog=PATH --allow-sqlite-transaction-read=catalog -- 2 '[{"sku":"pen","minimum":8},{"sku":"PEN","minimum":3}]' --replace-minimums
+```
+
+`upsertPivots()` keeps omitted products such as `BOOK`. **`syncPivots()` replaces the whole list**, so the second command leaves only `pen` at eight units and `PEN` at three. Each SKU travels with its own `Assignment`. A repeat counts both as matches. If a later batch fails, the transaction rolls back earlier writes too.
+
 ## Toggle selected products with a membership check
 
 Pass the selected SKUs and the subset you saw attached to the promotion. Use `--expected-attached '[]'` explicitly if none were attached.
@@ -735,7 +746,7 @@ The fixture supplies these four database grants alongside the HTTPS listener and
 
 ## Record a payment and receipt together
 
-[record-payment](bin/record-payment.kin) marks `INV-001` paid and inserts receipt `PAY-001` in one `Sqlite::transaction`. Both `$tx->execute` calls use `Query::table` so Kin checks the update and insert against the payments migrations. The transaction shares one `maxChanges: 2` budget across both writes. The two reads see pending changes on the same connection and consume none of that budget.
+[record-payment](bin/record-payment.kin) marks `INV-001` paid and inserts receipt `PAY-001` in one `Sqlite::transaction`. `InvoiceRelation::Receipts->create()` uses the `HasMany` relationship to fill `receipts.invoice_id` from the invoice ID. The [receipt row](src/Billing/Receipt.kin) supplies only the reference. The transaction shares one `maxChanges: 2` budget across both writes. The two reads see pending changes on the same connection and consume none of that budget.
 
 `$tx->one<PaymentInvoice>` reads the invoice ID and the updated `paid` flag. The [row](src/Billing/PaymentInvoice.kin) matches the migration’s `Int` column and rejects values other than 0 and 1. Before commit, `$tx->all<Receipt>` joins `receipts.invoice_id` to `invoices.id` and filters by the original invoice number. This checks that the receipt belongs to the requested invoice and that there is exactly one matching reference. Run the [disposable WAL fixture](tests/payment.py) from the project root:
 

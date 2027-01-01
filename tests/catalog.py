@@ -311,6 +311,22 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         assert subprocess.check_output(replace) == b'Attached: 0\nMatched: 2\nDetached: 0\n'
         assert connection.execute(snapshot).fetchall() == [(2, 'PEN', 3), (2, 'pen', 3)] + others
         assert subprocess.check_output([*study, '["PEN","BOOK"]']) == b'Attached: 1\nDetached: 1\n'
+
+        # Distinct payloads must follow their SKU, not the input or database sort position.
+        partial = [*study, '[{"sku":"PEN","minimum":7},{"sku":"PAD","minimum":2}]', '--upsert-minimums']
+        assert subprocess.check_output(partial) == b'Attached: 1\nMatched: 1\nDetached: 0\n'
+        assert subprocess.check_output(partial) == b'Attached: 0\nMatched: 2\nDetached: 0\n'
+        assert connection.execute(snapshot).fetchall() == sorted(original + [(2, 'PAD', 2), (2, 'PEN', 7)])
+        for payload, status in [('[{"sku":"PEN","minimum":0}]', 2),
+                                ('[{"sku":"PEN","minimum":1},{"sku":"PEN","minimum":4}]', 1)]:
+            failed = subprocess.run([*study, payload, '--replace-minimums'], capture_output=True)
+            assert failed.returncode == status and not failed.stdout
+            assert connection.execute(snapshot).fetchall() == sorted(original + [(2, 'PAD', 2), (2, 'PEN', 7)])
+        replace = [*study, '[{"sku":"pen","minimum":8},{"sku":"PEN","minimum":3}]', '--replace-minimums']
+        assert subprocess.check_output(replace) == b'Attached: 1\nMatched: 1\nDetached: 2\n'
+        assert subprocess.check_output(replace) == b'Attached: 0\nMatched: 2\nDetached: 0\n'
+        assert connection.execute(snapshot).fetchall() == [(2, 'PEN', 3), (2, 'pen', 8)] + others
+        assert subprocess.check_output([*study, '["PEN","BOOK"]']) == b'Attached: 1\nDetached: 1\n'
         memberships = connection.execute('''
             SELECT p.code, i.sku FROM promotions p
             LEFT JOIN promotion_products m ON m.promotion_id = p.id
@@ -438,6 +454,18 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         assert connection.execute('SELECT COUNT(*) FROM promotion_products WHERE promotion_id = 5').fetchone() == (201,)
         assert subprocess.check_output([*study, json.dumps(replacement)]) == b'Attached: 100\nDetached: 100\n'
         assert [row for row in connection.execute(snapshot) if row[0] == 2] == [(2, sku, 1) for sku in replacement]
+        # A missing final SKU must roll back the earlier batch and any replacement deletes.
+        entries = [{'sku': sku, 'minimum': i + 2} for i, sku in enumerate(replacement)]
+        before_batch = connection.execute(snapshot).fetchall()
+        bad_batch = json.dumps(entries[:-1] + [{'sku': 'MISSING', 'minimum': 1}])
+        for mode in ('--replace-minimums', '--upsert-minimums'):
+            failed = subprocess.run([*study, bad_batch, mode], capture_output=True)
+            assert failed.returncode == 1 and not failed.stdout
+            assert connection.execute(snapshot).fetchall() == before_batch
+        assert subprocess.check_output([*study, json.dumps(entries), '--replace-minimums']) == (
+            b'Attached: 0\nMatched: 100\nDetached: 0\n')
+        assert [row for row in connection.execute(snapshot) if row[0] == 2] == [
+            (2, sku, i + 2) for i, sku in enumerate(replacement)]
         connection.executemany('INSERT INTO promotions (code) VALUES (?)', [(f'EXTRA{i}',) for i in range(97)])
         overflow = subprocess.run([*thresholds, '250', '2'], capture_output=True)
         assert overflow.returncode == 1 and not overflow.stdout and overflow.stderr == b'Catalog exceeds 100 promotions.\n'

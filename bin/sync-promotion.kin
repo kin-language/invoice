@@ -8,14 +8,26 @@ use Kin\Database\SqliteWriteFailure;
 use Kin\Database\TransactionFailure;
 use Kin\IO\Stderr;
 
+#[Json] #[Record] final class ProductMinimum
+{
+    public String $sku;
+    #[Range(min: 1, max: 1000000)] public Int $minimum;
+}
+
 #[Effects(Effect::Args, Effect::SqliteWrite, Effect::SqliteTransactionRead, Effect::Stdout, Effect::Stderr)]
 $args = Args::all();
 $id = match (Json::decode<Int>($args[0] ?? '0')) { Ok($value) => $value, Err($failure) => 0 };
-List<String> $skus = match (Json::decode<List<String>>($args[1] ?? '[]')) {
-    Ok($items) => $items,
-    Err($failure) => [],
-};
 $mode = $args[2] ?? '';
+$individual = $args->count() == 3 && ($mode == '--upsert-minimums' || $mode == '--replace-minimums');
+$input = $args[1] ?? '[]';
+List<ProductMinimum> $products = match ($individual) {
+    true => match (Json::decode<List<ProductMinimum>>($input)) { Ok($items) => $items, Err($failure) => [] },
+    false => [],
+};
+List<String> $skus = match ($individual) {
+    true => [],
+    false => match (Json::decode<List<String>>($input)) { Ok($items) => $items, Err($failure) => [] },
+};
 $addOnly = $args->count() == 3 && $mode == '--add-only';
 $toggle = $args->count() == 5 && $mode == '--toggle' && ($args[3] ?? '') == '--expected-attached';
 $minimum = match (Json::decode<Int>($args[3] ?? '0')) { Ok($value) => $value, Err($failure) => 0 };
@@ -25,12 +37,22 @@ $shared = $args->count() == 4 && ($mode == '--upsert-minimum' || $mode == '--rep
     Ok($items) => ($items, true),
     Err($failure) => ([], false),
 };
-if ((!$addOnly && !$toggle && !$shared && $args->count() != 2) || !$valid || $id < 1 || $skus->isEmpty() || $skus->count() > 100) {
+$count = $products->count() + $skus->count();
+if ((!$addOnly && !$toggle && !$shared && !$individual && $args->count() != 2) || !$valid || $id < 1 || $count < 1 || $count > 100) {
     Stderr::write("Expected PROMOTION_ID and a JSON array of 1 to 100 distinct SKUs.\n");
     Stderr::write("Optional: --add-only, --toggle --expected-attached JSON_ARRAY, --upsert-minimum N or --replace-minimum N.\n");
+    Stderr::write("For an array of {sku, minimum} records use --upsert-minimums or --replace-minimums.\n");
     return ExitStatus::Usage;
 }
+$entries = $products->map(fn ($product) => ($product->sku, new Assignment($product->minimum)));
 $result = Sqlite::transaction<String, String>('catalog', fn ($tx) {
+    if ($individual) {
+        $counts = match ($mode == '--replace-minimums') {
+            true => $tx->syncPivots(PromotionRelation::Products, parent: $id, entries: $entries, maxCurrent: 100)?,
+            false => $tx->upsertPivots(PromotionRelation::Products, parent: $id, entries: $entries)?,
+        };
+        return Ok("Attached: {$counts->attached}\nMatched: {$counts->updated}\nDetached: {$counts->detached}\n");
+    }
     if ($shared) {
         $assignment = new Assignment($minimum);
         $counts = match ($mode == '--replace-minimum') {
