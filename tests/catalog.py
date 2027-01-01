@@ -193,6 +193,22 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
 
         promotions = ['./build/catalog-promotions', *usage[1:]]
         coverage = [*promotions, '--', '--coverage']
+        thresholds = [*promotions, '--', '--thresholds']
+
+        def check_thresholds(price, quantity):
+            rows = connection.execute('''
+                SELECT p.code, COUNT(*) FILTER (WHERE m.minimum_quantity <= :qty),
+                       MIN(m.minimum_quantity) FILTER (WHERE m.minimum_quantity > :qty)
+                FROM promotions p LEFT JOIN (promotion_products m JOIN products i ON i.sku = m.sku)
+                  ON m.promotion_id = p.id AND i.unit_cents <= :price AND m.minimum_quantity BETWEEN 1 AND 1000000
+                GROUP BY p.code ORDER BY p.code
+            ''', {'price': price, 'qty': quantity})
+            expected = ''.join(f'{code}: eligible={count}, next quantity={minimum or "none"}\n'
+                               for code, count, minimum in rows)
+            assert subprocess.check_output([*thresholds, str(price), str(quantity)], text=True) == (
+                expected or 'No promotions.\n')
+
+        check_thresholds(250, 2)
         assert subprocess.check_output(promotions) == b'No promotions.\n'
         assert subprocess.check_output([*coverage, '250', '2']) == b'With eligible products: 0\nWithout eligible products: 0\n'
         connection.execute("INSERT INTO promotions VALUES (7, 'WELCOME'), (2, 'STUDY'), (9, 'NEW')")
@@ -218,6 +234,7 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         connection.execute("UPDATE promotion_products SET minimum_quantity = 2 WHERE sku = '01'")
         connection.execute("UPDATE promotion_products SET minimum_quantity = 0 WHERE sku = 'pen'")
         for price, quantity in [(0, 2), (249, 2), (250, 1), (250, 2), (250, 3), (1299, 3)]:
+            check_thresholds(price, quantity)
             matches = connection.execute('''
                 SELECT p.code, i.sku FROM promotions p
                 LEFT JOIN (promotion_products m JOIN products i ON m.sku = i.sku)
@@ -245,9 +262,11 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         assert subprocess.check_output([*matching, '250', '2'], text=True) == welcome
         # Once NEW qualifies, its missing product must fail the entire load unless filtered out.
         connection.execute(membership, (9, 'PEN'))
+        check_thresholds(250, 2)
         mixed = subprocess.run([*matching, '250', '2'], capture_output=True)
         assert mixed.returncode == 1 and not mixed.stdout and mixed.stderr == failed.stderr
         connection.execute("UPDATE promotion_products SET minimum_quantity = 3 WHERE sku = 'MISSING'")
+        check_thresholds(250, 2)
         assert subprocess.check_output([*matching, '250', '2'], text=True) == 'NEW: PEN\n' + welcome
         connection.execute("DELETE FROM promotion_products WHERE sku = 'MISSING'")
         for args in [('250',), ('-1', '1'), ('250', '0'), ('250', '1.5')]:
@@ -280,3 +299,13 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
             overflow = subprocess.run([*command, '1299', '2'], capture_output=True)
             assert overflow.returncode == 1 and not overflow.stdout and overflow.stderr == failed.stderr
         assert subprocess.check_output([*coverage, '1299', '2']) == b'With eligible products: 4\nWithout eligible products: 0\n'
+        check_thresholds(1299, 2)
+        connection.execute("UPDATE promotion_products SET minimum_quantity = 4 WHERE promotion_id = 5 AND sku = 'PEN'")
+        check_thresholds(1299, 1)
+        connection.execute("UPDATE promotion_products SET minimum_quantity = 1000000 WHERE sku = 'ONE-MORE'")
+        check_thresholds(1299, 999999)
+        connection.execute("UPDATE promotion_products SET minimum_quantity = 1000001 WHERE sku = 'ONE-MORE'")
+        check_thresholds(1299, 999999)
+        connection.executemany('INSERT INTO promotions (code) VALUES (?)', [(f'EXTRA{i}',) for i in range(97)])
+        overflow = subprocess.run([*thresholds, '250', '2'], capture_output=True)
+        assert overflow.returncode == 1 and not overflow.stdout and overflow.stderr == b'Catalog exceeds 100 promotions.\n'

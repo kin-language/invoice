@@ -23,15 +23,52 @@ enum PromotionRelation
     public List<Product> $products;
 }
 
+#[Row] #[Record] final class PromotionThreshold
+{
+    public String $code;
+    public Int $eligible;
+    public ?Int $nextQuantity;
+}
+
 #[Effects(Effect::Args, Effect::SqliteLiveRead, Effect::SqliteReadScope, Effect::Stdout, Effect::Stderr)]
 $args = Args::all();
 $mode = $args[0] ?? '';
 $maxPrice = match (Json::decode<Int>($args[1] ?? '0')) { Ok($value) => $value, Err($failure) => -1 };
 $quantity = match (Json::decode<Int>($args[2] ?? '1')) { Ok($value) => $value, Err($failure) => 0 };
-if (!$args->isEmpty() && ($args->count() != 3 || ($mode != '--eligible' && $mode != '--matching' && $mode != '--coverage') ||
+if (!$args->isEmpty() && ($args->count() != 3 ||
+    ($mode != '--eligible' && $mode != '--matching' && $mode != '--coverage' && $mode != '--thresholds') ||
     $maxPrice < 0 || $maxPrice > 999999999 || $quantity < 1 || $quantity > 1000000)) {
-    Stderr::write("Expected --eligible, --matching or --coverage followed by MAX_UNIT_CENTS QUANTITY, or no arguments.\n");
+    Stderr::write("Expected --eligible, --matching, --coverage or --thresholds followed by MAX_UNIT_CENTS QUANTITY, or no arguments.\n");
     return ExitStatus::Usage;
+}
+if ($mode == '--thresholds') {
+    $thresholds = Sqlite::readTransaction<List<PromotionThreshold>, String>('catalog', fn ($tx) {
+        return $tx->all<PromotionThreshold>(Query::table('promotions')->orderBy('code')->withAggregate(
+            eligible: PromotionRelation::Products->where('unit_cents', '<=', $maxPrice)
+                ->wherePivot('minimum_quantity', '>=', 1)->wherePivot('minimum_quantity', '<=', $quantity)->count(),
+            nextQuantity: PromotionRelation::Products->wherePivot('minimum_quantity', '>', $quantity)
+                ->where('unit_cents', '<=', $maxPrice)->wherePivot('minimum_quantity', '<=', 1000000)
+                ->minPivot('minimum_quantity')), maxRows: 100);
+    });
+    ($rows, $problem) = match ($thresholds) {
+        Ok($values) => ($values, ''),
+        Err(ReadTransactionFailure::Busy) => ([], "Catalog database busy.\n"),
+        Err(ReadTransactionFailure::Read($reason)) => ([], match ($reason == SqliteFailure::TooManyRows) {
+            true => "Catalog exceeds 100 promotions.\n",
+            false => "Could not read promotion thresholds.\n",
+        }),
+        Err($failure) => ([], "Could not read promotion thresholds.\n"),
+    };
+    if (!$problem->isEmpty()) {
+        Stderr::write($problem);
+        return ExitStatus::Failure;
+    }
+    if ($rows->isEmpty()) { echo "No promotions.\n"; }
+    foreach ($rows as $row) {
+        $next = match ($row->nextQuantity) { Int $value => "{$value}", null => 'none' };
+        echo "{$row->code}: eligible={$row->eligible}, next quantity={$next}\n";
+    }
+    return ExitStatus::Success;
 }
 if ($mode == '--coverage') {
     $coverage = Sqlite::readTransaction<(Int, Int), String>('catalog', fn ($tx) {

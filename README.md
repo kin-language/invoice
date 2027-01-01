@@ -447,7 +447,21 @@ The [promotion migration](database/migrations/catalog/0004_create_promotions.kin
 
 `--matching 250 2` uses `withWhereHas()` to select only promotions with qualifying products and load just those products. Only `WELCOME` appears. Increase the quantity to three and `PEN` appears under both `STUDY` and `WELCOME`.
 
-Use integer prices from 0 to 999999999 cents and quantities from 1 to 1000000. Both filtered reports exclude nonpositive minimums. Each list allows 100 promotions and 400 memberships. A shared product counts once per promotion. The fixture compares the lists with SQLite joins and checks that a 401st match fails before any output.
+Use integer prices from 0 to 999999999 cents and quantities from 1 to 1000000. The filters exclude nonpositive minimums. Each list allows 100 promotions and 400 memberships. A shared product counts once per promotion. The fixture compares the lists with SQLite joins and checks that a 401st match fails before any output.
+
+To see when buying more units would qualify another product at the same price cap, run:
+
+```sh
+./build/catalog-promotions --allow-sqlite-live-read=catalog=PATH --allow-sqlite-read-scope=catalog -- --thresholds 250 2
+```
+
+```text
+NEW: eligible=0, next quantity=none
+STUDY: eligible=0, next quantity=3
+WELCOME: eligible=4, next quantity=none
+```
+
+`withAggregate()` counts eligible products and uses `minPivot('minimum_quantity')` to find the smallest higher quantity up to 1000000. This is the total quantity to buy, not the extra units. The query ignores missing products and returns up to 100 promotions without loading membership lists.
 
 To count promotions without loading the products, use the same price and quantity with `--coverage`:
 
