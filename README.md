@@ -424,7 +424,9 @@ python3 tests/catalog.py
 
 The fixture applies the [catalog migration](database/migrations/catalog/0001_create_catalog.kin) to a fresh temporary WAL database. Two pens at 245 cents and a notebook at 1,299 cents total 1,789 cents. The fixture then changes the price and checks that `PEN` and `pen` still identify different products.
 
-`Schema::stringId('sku', maxBytes: 32)` requires 1 to 32 UTF-8 bytes. `Schema::foreignStringId('sku', 'products', 'sku')` inherits that limit. The command needs only `--allow-sqlite-live-read=catalog=PATH`. It joins up to 1,000 lines to products by SKU in one read, ordered by line ID.
+`Schema::stringId('sku', maxBytes: 32)` requires 1 to 32 UTF-8 bytes. `Schema::foreignStringId('sku', 'products', 'sku')` inherits that limit.
+
+`join(QuoteLineRelation::Product)` follows the `#[BelongsTo]` relationship from `quote_lines.sku` to `products.sku`. Two lines for `PEN` share a price but keep their own quantities and positions. The command reads up to 1,000 lines in line ID order with one `--allow-sqlite-live-read=catalog=PATH` grant. Run `kin permissions bin/catalog-quote.kin` to see the relationship and both columns.
 
 ## Browse the catalog by SKU or price
 

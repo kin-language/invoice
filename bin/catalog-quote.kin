@@ -6,6 +6,12 @@ use Kin\Database\Sqlite;
 use Kin\IO\Stderr;
 use function App\Billing\row;
 
+enum QuoteLineRelation
+{
+    #[BelongsTo('quote_lines.sku', 'products.sku')]
+    case Product;
+}
+
 #[Row] #[Record] final class QuoteLine
 {
     public String $sku;
@@ -17,7 +23,7 @@ use function App\Billing\row;
 ?List<QuoteLine> $lines = match (Sqlite::liveAll<QuoteLine>(
     'catalog',
     Query::table('quote_lines')
-        ->join('products', 'quote_lines.sku', 'products.sku')
+        ->join(QuoteLineRelation::Product)
         ->where('quote_lines.quote_number', 'Q-001')
         ->orderBy('quote_lines.id')
         ->select(sku: 'products.sku', quantity: 'quote_lines.quantity', unitCents: 'products.unit_cents'),

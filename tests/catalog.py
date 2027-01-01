@@ -46,6 +46,9 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         connection.execute("UPDATE products SET unit_cents = 250 WHERE sku = 'PEN'")
         assert subprocess.check_output(quote) == (
             b'PEN: 500 cents\nBOOK: 1299 cents\npen: 30 cents\nQ-001: 1829 cents\n')
+        connection.execute(line, ('Q-001', 'PEN', 1))
+        assert subprocess.check_output(quote) == (
+            b'PEN: 500 cents\nBOOK: 1299 cents\npen: 30 cents\nPEN: 250 cents\nQ-001: 2079 cents\n')
 
         # Split a price tie across pages. The max-length SKU anchors a forward page.
         connection.executemany(product, [('1', 250), ('01', 250), ('PAD', 250)])
