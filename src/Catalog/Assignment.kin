@@ -1,0 +1,6 @@
+namespace App\Catalog;
+
+#[Row] #[Record] final class Assignment
+{
+    public Int $minimum_quantity;
+}

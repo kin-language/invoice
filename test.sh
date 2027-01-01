@@ -19,6 +19,7 @@ diff -u expected.txt build/actual.txt
 "${KIN:-kin}" build bin/catalog-usage.kin
 "${KIN:-kin}" build bin/catalog-audit.kin
 "${KIN:-kin}" build bin/catalog-promotions.kin
+"${KIN:-kin}" build bin/promotion-membership.kin
 python3 tests/catalog.py
 "${KIN:-kin}" build bin/import-sqlite.kin
 "${KIN:-kin}" build bin/discount-report.kin

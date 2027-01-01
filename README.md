@@ -422,6 +422,7 @@ kin build bin/catalog.kin
 kin build bin/catalog-usage.kin
 kin build bin/catalog-audit.kin
 kin build bin/catalog-promotions.kin
+kin build bin/promotion-membership.kin
 python3 tests/catalog.py
 ```
 
@@ -430,6 +431,17 @@ The fixture applies the [catalog migration](database/migrations/catalog/0001_cre
 `Schema::stringId('sku', maxBytes: 32)` requires 1 to 32 UTF-8 bytes. `Schema::foreignStringId('sku', 'products', 'sku')` inherits that limit.
 
 `join(QuoteLineRelation::Product)` follows the `#[BelongsTo]` relationship from `quote_lines.sku` to `products.sku`. Two lines for `PEN` share a price but keep their own quantities and positions. The command reads up to 1,000 lines in line ID order with one `--allow-sqlite-live-read=catalog=PATH` grant. Run `kin permissions bin/catalog-quote.kin` to see the relationship and both columns.
+
+## Add or remove one product from a promotion
+
+[promotion-membership](bin/promotion-membership.kin) takes a write grant for a migrated catalog. On a disposable copy where promotion `2` and product `PEN` exist but are not yet linked, attach the product with a minimum of three units, then remove that pair:
+
+```sh
+./build/promotion-membership --allow-sqlite-write=catalog=PATH -- attach 2 PEN 3
+./build/promotion-membership --allow-sqlite-write=catalog=PATH -- detach 2 PEN
+```
+
+`attach` accepts a positive promotion ID, a case-sensitive SKU (1 to 32 UTF-8 bytes) and a minimum quantity from 1 to 1000000. It rejects duplicate pairs and missing products or promotions. `detach` reports zero changes if the pair is absent. Both use `maxChanges: 1` and leave other memberships alone. The read-only reports below use the same [relationship](src/Catalog/PromotionRelation.kin) and [assignment](src/Catalog/Assignment.kin) without a write grant.
 
 ## List products eligible for each promotion
 

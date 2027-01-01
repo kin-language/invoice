@@ -1,0 +1,7 @@
+namespace App\Catalog;
+
+enum PromotionRelation
+{
+    #[BelongsToMany('promotion_products.promotion_id', 'promotion_products.sku')]
+    case Products;
+}

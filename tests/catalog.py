@@ -213,14 +213,27 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         assert subprocess.check_output([*coverage, '250', '2']) == b'With eligible products: 0\nWithout eligible products: 0\n'
         connection.execute("INSERT INTO promotions VALUES (7, 'WELCOME'), (2, 'STUDY'), (9, 'NEW')")
         membership = 'INSERT INTO promotion_products (promotion_id, sku) VALUES (?, ?)'
-        connection.executemany(membership, [(7, 'pen'), (2, 'PEN'), (7, 'PEN'), (2, 'BOOK'),
+        connection.executemany(membership, [(7, 'pen'), (7, 'PEN'), (2, 'BOOK'),
                                             (7, '1'), (7, '01'), (7, boundary)])
-        try:
-            connection.execute(membership, (7, 'PEN'))
-        except sqlite3.IntegrityError as error:
-            assert 'UNIQUE' in str(error)
-        else:
-            raise AssertionError('Duplicate promotion membership accepted')
+        change = ['./build/promotion-membership', f'--allow-sqlite-write=catalog={db}', '--']
+        attach = [*change, 'attach', '2', 'PEN', '3']
+        detach = [*change, 'detach', '2', 'PEN']
+        snapshot = 'SELECT promotion_id, sku, minimum_quantity FROM promotion_products ORDER BY promotion_id, sku'
+        original = connection.execute(snapshot).fetchall()
+        assert subprocess.check_output(attach) == b'Memberships changed: 1\n'
+        for args in [('2', 'PEN'), ('2', 'MISSING'), ('99', 'PEN')]:
+            conflict = subprocess.run([*change, 'attach', *args, '4'], capture_output=True)
+            assert conflict.returncode == 1 and not conflict.stdout
+            assert conflict.stderr == b'Check the promotion, product and existing membership.\n'
+        for args in [('detach', '2'), ('detach', '2', 'PEN', '3'), ('detach', '2', boundary + 'x'),
+                     ('attach', '2', 'PEN', '0'), ('attach', '2', 'PEN', '1000001')]:
+            invalid = subprocess.run([*change, *args], capture_output=True)
+            assert invalid.returncode == 2 and not invalid.stdout
+        assert connection.execute(snapshot).fetchall() == sorted(original + [(2, 'PEN', 3)])
+        assert subprocess.check_output(detach) == b'Memberships changed: 1\n'
+        assert subprocess.check_output(detach) == b'Memberships changed: 0\n'
+        assert connection.execute(snapshot).fetchall() == original
+        assert subprocess.check_output(attach) == b'Memberships changed: 1\n'
         memberships = connection.execute('''
             SELECT p.code, i.sku FROM promotions p
             LEFT JOIN promotion_products m ON m.promotion_id = p.id
@@ -231,7 +244,6 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         eligible = [*promotions, '--', '--eligible']
         matching = [*promotions, '--', '--matching']
         requirements = [*promotions, '--', '--requirements']
-        connection.execute("UPDATE promotion_products SET minimum_quantity = 3 WHERE promotion_id = 2 AND sku = 'PEN'")
         connection.execute("UPDATE promotion_products SET minimum_quantity = 2 WHERE sku = '01'")
         connection.execute("UPDATE promotion_products SET minimum_quantity = 0 WHERE sku = 'pen'")
         for price, quantity in [(0, 2), (249, 2), (250, 1), (250, 2), (250, 3), (1299, 3)]:

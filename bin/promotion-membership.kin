@@ -1,0 +1,39 @@
+use App\Catalog\Assignment;
+use App\Catalog\PromotionRelation;
+use Kin\Cli\Args;
+use Kin\Cli\ExitStatus;
+use Kin\Database\Sqlite;
+use Kin\Database\SqliteWriteFailure;
+use Kin\IO\Stderr;
+
+#[Effects(Effect::Args, Effect::SqliteWrite, Effect::Stdout, Effect::Stderr)]
+$args = Args::all();
+$action = $args[0] ?? '';
+$id = match (Json::decode<Int>($args[1] ?? '0')) { Ok($value) => $value, Err($failure) => 0 };
+$sku = $args[2] ?? '';
+$minimum = match (Json::decode<Int>($args[3] ?? '0')) { Ok($value) => $value, Err($failure) => 0 };
+$attach = $action == 'attach' && $args->count() == 4 && $minimum >= 1 && $minimum <= 1000000;
+$detach = $action == 'detach' && $args->count() == 3;
+if ((!$attach && !$detach) || $id < 1 || $sku->isEmpty() || $sku->byteLength() > 32) {
+    Stderr::write("Expected attach PROMOTION_ID SKU MINIMUM_QUANTITY or detach PROMOTION_ID SKU.\n");
+    return ExitStatus::Usage;
+}
+$result = match ($attach) {
+    true => Sqlite::execute('catalog', PromotionRelation::Products->attach(
+        parent: $id, target: $sku, pivot: new Assignment($minimum)), maxChanges: 1),
+    false => Sqlite::execute('catalog', PromotionRelation::Products->detach(
+        parent: $id, target: $sku), maxChanges: 1),
+};
+($changed, $error) = match ($result) {
+    Ok($count) => ($count, ''),
+    Err(SqliteWriteFailure::Constraint) => (0, "Check the promotion, product and existing membership.\n"),
+    Err(SqliteWriteFailure::Busy) => (0, "Catalog database busy.\n"),
+    Err(SqliteWriteFailure::CommitUnknown) => (0, "Check the membership before retrying.\n"),
+    Err($failure) => (0, "Could not change promotion membership.\n"),
+};
+if (!$error->isEmpty()) {
+    Stderr::write($error);
+    return ExitStatus::Failure;
+}
+echo "Memberships changed: {$changed}\n";
+return ExitStatus::Success;

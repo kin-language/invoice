@@ -1,3 +1,5 @@
+use App\Catalog\Assignment;
+use App\Catalog\PromotionRelation;
 use Kin\Cli\Args;
 use Kin\Cli\ExitStatus;
 use Kin\Database\Query;
@@ -5,17 +7,6 @@ use Kin\Database\ReadTransactionFailure;
 use Kin\Database\Sqlite;
 use Kin\Database\SqliteFailure;
 use Kin\IO\Stderr;
-
-enum PromotionRelation
-{
-    #[BelongsToMany('promotion_products.promotion_id', 'promotion_products.sku')]
-    case Products;
-}
-
-#[Row] #[Record] final class Assignment
-{
-    public Int $minimum_quantity;
-}
 
 #[Row] #[Record] final class Product
 {
@@ -147,7 +138,7 @@ $limit = match ($paged) {
     true => "Page exceeds 200 memberships.\n",
     false => "Catalog exceeds 100 promotions or 400 memberships.\n",
 };
-($report, $error) = match ($result) {
+(($promotions, $resume), $error) = match ($result) {
     Ok($data) => ($data, ''),
     Err(ReadTransactionFailure::Busy) => (([], null), "Catalog database busy.\n"),
     Err(ReadTransactionFailure::Read($reason)) => (([], null), match ($reason == SqliteFailure::TooManyRows) {
@@ -160,7 +151,6 @@ if (!$error->isEmpty()) {
     Stderr::write($error);
     return ExitStatus::Failure;
 }
-($promotions, $resume) = $report;
 if ($promotions->isEmpty()) {
     if ($matching) { echo "No matching promotions.\n"; }
     else { echo "No promotions.\n"; }
