@@ -438,13 +438,16 @@ The fixture applies the [catalog migration](database/migrations/catalog/0001_cre
 ```sh
 ./build/catalog-promotions --allow-sqlite-live-read=catalog=PATH --allow-sqlite-read-scope=catalog
 ./build/catalog-promotions --allow-sqlite-live-read=catalog=PATH --allow-sqlite-read-scope=catalog -- --eligible 250 2
+./build/catalog-promotions --allow-sqlite-live-read=catalog=PATH --allow-sqlite-read-scope=catalog -- --matching 250 2
 ```
 
 The [promotion migration](database/migrations/catalog/0004_create_promotions.kin) makes each `(promotion_id, sku)` pair unique and indexes the reverse lookup by SKU. `BelongsToMany` names the two foreign keys in `promotion_products`, promotion first. One `with()` loads the products in binary SKU order for all selected promotions in the same snapshot.
 
 `--eligible 250 2` checks a purchase of two units at up to 250 cents each. `where` checks the product price. `wherePivot` checks the [minimum quantity](database/migrations/catalog/0005_add_minimum_quantity.kin) for that product in that promotion. The minimum defaults to one. In the fixture, `PEN` qualifies for `WELCOME` but needs three units for `STUDY`. The filtered list sorts by price, then minimum quantity, then SKU. A promotion with no qualifying products prints `none`.
 
-Use integer prices from 0 to 999999999 cents and quantities from 1 to 1000000. The unfiltered report shows every membership. The filtered report excludes nonpositive minimums. Both allow 100 promotions and 400 matching memberships. If `PEN` qualifies for `STUDY` and `WELCOME`, it counts twice. The fixture compares both reports with SQLite joins and checks that a 401st match fails before any output.
+`--matching 250 2` uses `withWhereHas()` to select only promotions with qualifying products and load just those products. Only `WELCOME` appears. Increase the quantity to three and `PEN` appears under both `STUDY` and `WELCOME`.
+
+Use integer prices from 0 to 999999999 cents and quantities from 1 to 1000000. Both filtered reports exclude nonpositive minimums. Each list allows 100 promotions and 400 memberships. A shared product counts once per promotion. The fixture compares the lists with SQLite joins and checks that a 401st match fails before any output.
 
 To count promotions without loading the products, use the same price and quantity with `--coverage`:
 
@@ -454,7 +457,7 @@ To count promotions without loading the products, use the same price and quantit
 
 `whereHas` counts each promotion once if **the same membership** meets both conditions. `whereDoesntHave` counts the rest in the same snapshot. In the fixture, `WELCOME` qualifies. `STUDY` does not: `PEN` needs three units and `BOOK` costs 1,299 cents. `NEW` has no products. The result is one promotion with eligible products and two without.
 
-A missing product never matches either price or quantity for coverage. In contrast, `--eligible` fails if a membership passes the quantity check but its product is missing. The 400-membership limit applies only when loading products.
+A missing product cannot qualify a promotion for `--coverage` or `--matching`. Once a promotion qualifies, `--matching` fails the whole report if another membership passes the quantity check but points to a missing product. `--eligible` applies that check to every promotion. The 400-membership limit applies only when loading products.
 
 ## See which quotes use each product
 

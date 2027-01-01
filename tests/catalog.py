@@ -213,10 +213,11 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         assert subprocess.check_output(promotions, text=True) == promotion_report(memberships)
 
         eligible = [*promotions, '--', '--eligible']
+        matching = [*promotions, '--', '--matching']
         connection.execute("UPDATE promotion_products SET minimum_quantity = 3 WHERE promotion_id = 2 AND sku = 'PEN'")
         connection.execute("UPDATE promotion_products SET minimum_quantity = 2 WHERE sku = '01'")
         connection.execute("UPDATE promotion_products SET minimum_quantity = 0 WHERE sku = 'pen'")
-        for price, quantity in [(249, 2), (250, 1), (250, 2), (250, 3), (1299, 3)]:
+        for price, quantity in [(0, 2), (249, 2), (250, 1), (250, 2), (250, 3), (1299, 3)]:
             matches = connection.execute('''
                 SELECT p.code, i.sku FROM promotions p
                 LEFT JOIN (promotion_products m JOIN products i ON m.sku = i.sku)
@@ -225,6 +226,9 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
             ''', (price, quantity)).fetchall()
             output = subprocess.check_output([*eligible, str(price), str(quantity)], text=True)
             assert output == promotion_report(matches)
+            expected = promotion_report((code, sku) for code, sku in matches if sku is not None)
+            assert subprocess.check_output([*matching, str(price), str(quantity)], text=True) == (
+                expected or 'No matching promotions.\n')
             included = {code for code, sku in matches if sku is not None}
             excluded = {code for code, sku in matches if sku is None}
             assert subprocess.check_output([*coverage, str(price), str(quantity)], text=True) == (
@@ -237,6 +241,14 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         assert subprocess.check_output([*coverage, '250', '2']) == b'With eligible products: 1\nWithout eligible products: 2\n'
         failed = subprocess.run([*eligible, '250', '2'], capture_output=True)
         assert failed.returncode == 1 and not failed.stdout and failed.stderr == b'Could not read promotions.\n'
+        welcome = f'WELCOME: {boundary}, 1, PEN, 01\n'
+        assert subprocess.check_output([*matching, '250', '2'], text=True) == welcome
+        # Once NEW qualifies, its missing product must fail the entire load unless filtered out.
+        connection.execute(membership, (9, 'PEN'))
+        mixed = subprocess.run([*matching, '250', '2'], capture_output=True)
+        assert mixed.returncode == 1 and not mixed.stdout and mixed.stderr == failed.stderr
+        connection.execute("UPDATE promotion_products SET minimum_quantity = 3 WHERE sku = 'MISSING'")
+        assert subprocess.check_output([*matching, '250', '2'], text=True) == 'NEW: PEN\n' + welcome
         connection.execute("DELETE FROM promotion_products WHERE sku = 'MISSING'")
         for args in [('250',), ('-1', '1'), ('250', '0'), ('250', '1.5')]:
             invalid = subprocess.run([*eligible, *args], capture_output=True)
@@ -262,7 +274,9 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
             SELECT p.code, i.sku FROM promotions p CROSS JOIN products i
             WHERE i.sku != 'ONE-MORE' ORDER BY p.code, i.unit_cents, i.sku
         ''')
-        assert subprocess.check_output([*eligible, '1299', '1'], text=True) == promotion_report(matches)
-        overflow = subprocess.run([*eligible, '1299', '2'], capture_output=True)
-        assert overflow.returncode == 1 and not overflow.stdout and overflow.stderr == failed.stderr
+        expected = promotion_report(matches)
+        for command in (eligible, matching):
+            assert subprocess.check_output([*command, '1299', '1'], text=True) == expected
+            overflow = subprocess.run([*command, '1299', '2'], capture_output=True)
+            assert overflow.returncode == 1 and not overflow.stdout and overflow.stderr == failed.stderr
         assert subprocess.check_output([*coverage, '1299', '2']) == b'With eligible products: 4\nWithout eligible products: 0\n'

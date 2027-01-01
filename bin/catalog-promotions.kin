@@ -28,9 +28,9 @@ $args = Args::all();
 $mode = $args[0] ?? '';
 $maxPrice = match (Json::decode<Int>($args[1] ?? '0')) { Ok($value) => $value, Err($failure) => -1 };
 $quantity = match (Json::decode<Int>($args[2] ?? '1')) { Ok($value) => $value, Err($failure) => 0 };
-if (!$args->isEmpty() && ($args->count() != 3 || ($mode != '--eligible' && $mode != '--coverage') ||
+if (!$args->isEmpty() && ($args->count() != 3 || ($mode != '--eligible' && $mode != '--matching' && $mode != '--coverage') ||
     $maxPrice < 0 || $maxPrice > 999999999 || $quantity < 1 || $quantity > 1000000)) {
-    Stderr::write("Expected --eligible or --coverage followed by MAX_UNIT_CENTS QUANTITY, or no arguments.\n");
+    Stderr::write("Expected --eligible, --matching or --coverage followed by MAX_UNIT_CENTS QUANTITY, or no arguments.\n");
     return ExitStatus::Usage;
 }
 if ($mode == '--coverage') {
@@ -56,6 +56,13 @@ if ($mode == '--coverage') {
     return ExitStatus::Success;
 }
 $result = Sqlite::readTransaction<List<Promotion>, String>('catalog', fn ($tx) {
+    if ($mode == '--matching') {
+        return $tx->all<Promotion>(Query::table('promotions')->orderBy('code')
+            ->withWhereHas(products: PromotionRelation::Products
+                ->where('unit_cents', '<=', $maxPrice)
+                ->wherePivot('minimum_quantity', '>=', 1)->wherePivot('minimum_quantity', '<=', $quantity)
+                ->orderBy('unit_cents')->orderByPivot('minimum_quantity'), maxRows: 400), maxRows: 100);
+    }
     if ($mode == '--eligible') {
         return $tx->all<Promotion>(Query::table('promotions')->orderBy('code')
             ->with(products: PromotionRelation::Products
@@ -79,7 +86,10 @@ if (!$error->isEmpty()) {
     Stderr::write($error);
     return ExitStatus::Failure;
 }
-if ($promotions->isEmpty()) { echo "No promotions.\n"; }
+if ($promotions->isEmpty()) {
+    if ($mode == '--matching') { echo "No matching promotions.\n"; }
+    else { echo "No promotions.\n"; }
+}
 foreach ($promotions as $promotion) {
     $skus = $promotion->products->map(fn ($product) => $product->sku);
     $list = match ($skus->isEmpty()) { true => 'none', false => $skus->join(', ') };
