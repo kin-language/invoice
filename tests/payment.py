@@ -42,6 +42,20 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         assert failed.returncode == 1 and not failed.stdout and failed.stderr == b'Report exceeds 100 deliveries.\n'
         assert subprocess.check_output([*count, 'Office']) == b'Deliveries: 98\n'
 
+        # Filter before the limit. Two different shipping addresses share the label.
+        ship = [*deliveries, '--', '--ship-to']
+        assert subprocess.check_output([*ship, 'Office']) == (
+            b'{"deliveryId":5,"invoiceId":17,"addressId":1,"label":"Office"}\n'
+            b'{"deliveryId":6,"invoiceId":42,"addressId":3,"label":"Office"}\n')
+        assert subprocess.check_output([*ship, 'office']) == b''
+        connection.executemany('INSERT INTO deliveries VALUES (?, 42, 1, 2)', [(104,), (105,), (106,)])
+        depot = [*ship, 'Depot']
+        assert len(subprocess.check_output(depot).splitlines()) == 100
+        connection.execute('INSERT INTO deliveries VALUES (107, 17, 1, 2)')
+        overflow = subprocess.run(depot, capture_output=True)
+        assert overflow.returncode == 1 and not overflow.stdout
+        assert overflow.stderr == b'Could not read shipments (limit: 100 matches).\n'
+
         for statement in (
             "INSERT INTO invoices (number, paid) VALUES ('INV-001', 1)",
             'UPDATE invoices SET paid = -1 WHERE id = 17',

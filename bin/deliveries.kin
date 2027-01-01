@@ -17,6 +17,22 @@ enum DeliveryRelation
 
 #[Row] #[Record] final class Address
 {
+    public Int $id;
+    public String $label;
+}
+
+#[Row] #[Record] final class Shipment
+{
+    public Int $id;
+    public Int $invoice_id;
+    public Option<Address> $shipping;
+}
+
+#[Json] #[Record] final class ShippingLabel
+{
+    public Int $deliveryId;
+    public Int $invoiceId;
+    public Int $addressId;
     public String $label;
 }
 
@@ -31,10 +47,38 @@ enum DeliveryRelation
 #[Effects(Effect::Args, Effect::SqliteLiveRead, Effect::SqliteReadScope, Effect::Stdout, Effect::Stderr)]
 $args = Args::all();
 if (!$args->isEmpty()) {
+    $mode = $args[0] ?? '';
     $label = $args[1] ?? '';
-    if ($args->count() != 2 || ($args[0] ?? '') != '--billed-not-shipped' || $label->isEmpty()) {
-        Stderr::write("Expected --billed-not-shipped LABEL or no arguments.\n");
+    if ($args->count() != 2 || ($mode != '--billed-not-shipped' && $mode != '--ship-to') || $label->isEmpty()) {
+        Stderr::write("Expected --ship-to LABEL, --billed-not-shipped LABEL or no arguments.\n");
         return ExitStatus::Usage;
+    }
+    if ($mode == '--ship-to') {
+        $matches = Sqlite::readTransaction<List<Shipment>, String>('payments', fn ($tx) {
+            return $tx->all<Shipment>(Query::table('deliveries')->orderBy('id')
+                ->withWhereHas(shipping: DeliveryRelation::Shipping->where('label', $label),
+                    maxRows: 100), maxRows: 100);
+        });
+        ?List<Shipment> $shipments = match ($matches) { Ok($items) => $items, Err($failure) => null };
+        if ($shipments == null) {
+            Stderr::write("Could not read shipments (limit: 100 matches).\n");
+            return ExitStatus::Failure;
+        }
+        foreach ($shipments as $shipment) {
+            ?String $json = match ($shipment->shipping) {
+                Some($address) => match (Json::encode(new ShippingLabel(
+                    deliveryId: $shipment->id, invoiceId: $shipment->invoice_id,
+                    addressId: $address->id, label: $address->label,
+                ))) { Ok($text) => $text, Err($failure) => null },
+                None => null,
+            };
+            if ($json == null) {
+                Stderr::write("Could not encode shipping label.\n");
+                return ExitStatus::Failure;
+            }
+            echo "{$json}\n";
+        }
+        return ExitStatus::Success;
     }
     $count = Sqlite::liveScalar('payments', Query::table('deliveries')
         ->whereHas(DeliveryRelation::Billing->where('label', $label))
