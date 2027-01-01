@@ -449,13 +449,27 @@ The fixture applies the [catalog migration](database/migrations/catalog/0001_cre
 
 ## Add products without removing existing memberships
 
-Append `--add-only` to [sync-promotion](bin/sync-promotion.kin) when you have only the SKUs to add. **Without this flag, the command replaces the entire list.**
+Append `--add-only` to [sync-promotion](bin/sync-promotion.kin) when you have only the SKUs to add. **With no mode flag, the command replaces the entire list.**
 
 ```sh
 ./build/sync-promotion --allow-sqlite-write=catalog=PATH --allow-sqlite-transaction-read=catalog -- 2 '["PEN","PAD"]' --add-only
 ```
 
 In the fixture, `syncWithoutDetaching()` adds `PAD` with a minimum of one, keeps `PEN` at three and leaves `BOOK` in the promotion even though it was omitted. A repeat reports zero attachments and zero detachments. The command accepts 1 to 100 distinct existing SKUs and checks only the requested pairs, so the promotion can already have more than 100 members.
+
+## Toggle selected products with a membership check
+
+Pass the selected SKUs and the subset you saw attached to the promotion. Use `--expected-attached '[]'` explicitly if none were attached.
+
+```sh
+./build/sync-promotion --allow-sqlite-write=catalog=PATH --allow-sqlite-transaction-read=catalog -- 2 '["PEN","PAD"]' --toggle --expected-attached '["PEN"]'
+```
+
+This removes `PEN` and adds `PAD` only if `PEN` is attached and `PAD` is absent. Other products such as `BOOK` stay linked. An immediate replay fails without reversing the change.
+
+**Removal discards the membership’s minimum quantity.** Toggling `PEN` back on gives it the default of one, even if its old minimum was three. Use `set-minimum` to edit a minimum without removing the link.
+
+The guard checks membership only. It cannot detect a changed minimum or a link that changed and changed back. If the response is lost or the commit is uncertain, inspect the stored memberships before acting. Do not automatically refresh the expectation and retry.
 
 ## Replace a promotion’s complete product list
 

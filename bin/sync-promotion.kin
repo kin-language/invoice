@@ -16,11 +16,19 @@ List<String> $skus = match (Json::decode<List<String>>($args[1] ?? '[]')) {
     Err($failure) => [],
 };
 $addOnly = $args->count() == 3 && ($args[2] ?? '') == '--add-only';
-if ((!$addOnly && $args->count() != 2) || $id < 1 || $skus->isEmpty() || $skus->count() > 100) {
-    Stderr::write("Expected PROMOTION_ID and a JSON array of 1 to 100 distinct SKUs. Append --add-only to keep omitted products.\n");
+$toggle = $args->count() == 5 && ($args[2] ?? '') == '--toggle' && ($args[3] ?? '') == '--expected-attached';
+($expected, $valid) = match (Json::decode<List<String>>($args[4] ?? '[]')) {
+    Ok($items) => ($items, true),
+    Err($failure) => ([], false),
+};
+if ((!$addOnly && !$toggle && $args->count() != 2) || !$valid || $id < 1 || $skus->isEmpty() || $skus->count() > 100) {
+    Stderr::write("Expected PROMOTION_ID and a JSON array of 1 to 100 distinct SKUs. Append --add-only or --toggle --expected-attached JSON_ARRAY.\n");
     return ExitStatus::Usage;
 }
 $result = Sqlite::transaction<SyncResult, String>('catalog', fn ($tx) {
+    if ($toggle) {
+        return $tx->toggle(PromotionRelation::Products, parent: $id, targets: $skus, expectedAttached: $expected);
+    }
     if ($addOnly) {
         return $tx->syncWithoutDetaching(PromotionRelation::Products, parent: $id, targets: $skus);
     }
@@ -33,8 +41,11 @@ $result = Sqlite::transaction<SyncResult, String>('catalog', fn ($tx) {
         false => "Could not read promotion memberships.\n",
     }),
     Err(TransactionFailure::Database($reason)) => (false, match ($reason) {
-        SqliteWriteFailure::Constraint => "Check the promotion and supply distinct, existing SKUs.\n",
-        SqliteWriteFailure::CommitUnknown => "Check the promotion before retrying.\n",
+        SqliteWriteFailure::Constraint => match ($toggle) {
+            true => "Toggle rejected. Check the selected SKUs and their current memberships.\n",
+            false => "Check the promotion and supply distinct, existing SKUs.\n",
+        },
+        SqliteWriteFailure::CommitUnknown => "Commit uncertain. Inspect stored memberships before taking further action.\n",
         SqliteWriteFailure::Busy => "Catalog database busy.\n",
         SqliteWriteFailure::TooManyChanges => "Promotion change limit exceeded.\n",
         SqliteWriteFailure::TooLarge => "Promotion data too large.\n",

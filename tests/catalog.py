@@ -271,6 +271,28 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         assert subprocess.check_output([*study, '["PAD","PEN"]', '--add-only']) == b'Attached: 0\nDetached: 0\n'
         assert connection.execute(snapshot).fetchall() == sorted(original + [(2, 'PEN', 3), (2, 'PAD', 1)])
         assert subprocess.check_output([*change, 'detach', '2', 'PAD']) == b'Memberships changed: 1\n'
+
+        # A missing or malformed expectation must never mean "none attached".
+        for suffix in [[], ['--expected-attached'], ['--expected-attached', 'null'], ['--expected-attached', '[1]']]:
+            invalid = subprocess.run([*study, '["PAD"]', '--toggle', *suffix], capture_output=True)
+            assert invalid.returncode == 2 and not invalid.stdout
+        toggle = [*study, '["PEN","PAD"]', '--toggle', '--expected-attached']
+        for expected in ['[]', '["BOOK"]', '["PEN","PEN"]']:
+            rejected = subprocess.run([*toggle, expected], capture_output=True)
+            assert rejected.returncode == 1 and not rejected.stdout
+            assert connection.execute(snapshot).fetchall() == sorted(original + [(2, 'PEN', 3)])
+        request = [*toggle, '["PEN"]']
+        assert subprocess.check_output(request) == b'Attached: 1\nDetached: 1\n'
+        assert connection.execute(snapshot).fetchall() == sorted(original + [(2, 'PAD', 1)])
+        replay = subprocess.run(request, capture_output=True)
+        assert replay.returncode == 1 and not replay.stdout and b'Toggle rejected' in replay.stderr
+        assert connection.execute(snapshot).fetchall() == sorted(original + [(2, 'PAD', 1)])
+        # Reattaching uses the default, not PEN's discarded three-unit minimum.
+        assert subprocess.check_output([*study, '["PEN"]', '--toggle', '--expected-attached', '[]']) == (
+            b'Attached: 1\nDetached: 0\n')
+        assert connection.execute(snapshot).fetchall() == sorted(original + [(2, 'PAD', 1), (2, 'PEN', 1)])
+        assert subprocess.check_output([*set_minimum, '3']) == b'Memberships matched: 1\n'
+        assert subprocess.check_output([*change, 'detach', '2', 'PAD']) == b'Memberships changed: 1\n'
         memberships = connection.execute('''
             SELECT p.code, i.sku FROM promotions p
             LEFT JOIN promotion_products m ON m.promotion_id = p.id
