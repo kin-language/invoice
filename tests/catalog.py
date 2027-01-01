@@ -181,3 +181,43 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         connection.execute("INSERT INTO quote_lines (quote_number, sku, quantity) SELECT 'Q-022', sku, 2 FROM products")
         failed = subprocess.run(demand, capture_output=True)
         assert failed.returncode == 1 and not failed.stdout and failed.stderr == b'Catalog exceeds 100 products.\n'
+
+        promotions = ['./build/catalog-promotions', *usage[1:]]
+        assert subprocess.check_output(promotions) == b'No promotions.\n'
+        connection.execute("INSERT INTO promotions VALUES (7, 'WELCOME'), (2, 'STUDY'), (9, 'NEW')")
+        membership = 'INSERT INTO promotion_products (promotion_id, sku) VALUES (?, ?)'
+        connection.executemany(membership, [(7, 'pen'), (2, 'PEN'), (7, 'PEN'), (2, 'BOOK'),
+                                            (7, '1'), (7, '01'), (7, boundary)])
+        try:
+            connection.execute(membership, (7, 'PEN'))
+        except sqlite3.IntegrityError as error:
+            assert 'UNIQUE' in str(error)
+        else:
+            raise AssertionError('Duplicate promotion membership accepted')
+        expected = {}
+        for code, sku in connection.execute('''
+            SELECT p.code, i.sku FROM promotions p
+            LEFT JOIN promotion_products m ON m.promotion_id = p.id
+            LEFT JOIN products i ON i.sku = m.sku ORDER BY p.code, i.sku
+        '''):
+            skus = expected.setdefault(code, [])
+            if sku is not None:
+                skus.append(sku)
+        assert subprocess.check_output(promotions, text=True) == ''.join(
+            f'{code}: {", ".join(skus) or "none"}\n' for code, skus in expected.items())
+
+        # Four promotions share the same 100 products. Each pair counts separately.
+        connection.execute('DELETE FROM promotion_products')
+        connection.execute("INSERT INTO promotions VALUES (5, 'MEMBER')")
+        connection.execute('''
+            INSERT INTO promotion_products SELECT p.id, i.sku
+            FROM promotions p CROSS JOIN products i WHERE i.sku != 'ONE-MORE'
+        ''')
+        eligible = connection.execute("SELECT sku FROM products WHERE sku != 'ONE-MORE' ORDER BY sku")
+        shared = ', '.join(sku for sku, in eligible)
+        assert subprocess.check_output(promotions, text=True) == ''.join(
+            f'{code}: {shared}\n' for code in ('MEMBER', 'NEW', 'STUDY', 'WELCOME'))
+        connection.execute(membership, (5, 'ONE-MORE'))
+        failed = subprocess.run(promotions, capture_output=True)
+        assert failed.returncode == 1 and not failed.stdout
+        assert failed.stderr == b'Catalog exceeds 100 promotions or 400 memberships.\n'

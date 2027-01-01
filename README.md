@@ -421,6 +421,7 @@ kin build bin/catalog-quote.kin
 kin build bin/catalog.kin
 kin build bin/catalog-usage.kin
 kin build bin/catalog-audit.kin
+kin build bin/catalog-promotions.kin
 python3 tests/catalog.py
 ```
 
@@ -429,6 +430,18 @@ The fixture applies the [catalog migration](database/migrations/catalog/0001_cre
 `Schema::stringId('sku', maxBytes: 32)` requires 1 to 32 UTF-8 bytes. `Schema::foreignStringId('sku', 'products', 'sku')` inherits that limit.
 
 `join(QuoteLineRelation::Product)` follows the `#[BelongsTo]` relationship from `quote_lines.sku` to `products.sku`. Two lines for `PEN` share a price but keep their own quantities and positions. The command reads up to 1,000 lines in line ID order with one `--allow-sqlite-live-read=catalog=PATH` grant. Run `kin permissions bin/catalog-quote.kin` to see the relationship and both columns.
+
+## List products eligible for each promotion
+
+[catalog-promotions](bin/catalog-promotions.kin) lists memberships without changing quote prices. A product can belong to several promotions, and an empty promotion stays visible.
+
+```sh
+./build/catalog-promotions --allow-sqlite-live-read=catalog=PATH --allow-sqlite-read-scope=catalog
+```
+
+The [promotion migration](database/migrations/catalog/0004_create_promotions.kin) makes each `(promotion_id, sku)` pair unique and indexes the reverse lookup by SKU. `BelongsToMany` names the two foreign keys in `promotion_products`, promotion first. One `with()` loads the products in binary SKU order for all selected promotions in the same snapshot.
+
+The report allows 100 promotions and 400 memberships. If `PEN` belongs to `STUDY` and `WELCOME`, it counts twice. The fixture compares the report with a SQLite join and checks that a 401st membership fails before any output.
 
 ## See which quotes use each product
 

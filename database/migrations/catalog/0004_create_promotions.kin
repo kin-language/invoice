@@ -1,0 +1,15 @@
+use Kin\Database\Schema;
+
+return [
+    Schema::create('promotions', [
+        Schema::id('id'),
+        Schema::text('code'),
+    ]),
+    Schema::unique('promotions', 'promotion_code', ['code']),
+    Schema::create('promotion_products', [
+        Schema::foreignId('promotion_id', 'promotions', 'id'),
+        Schema::foreignStringId('sku', 'products', 'sku'),
+    ]),
+    Schema::unique('promotion_products', 'promotion_membership', ['promotion_id', 'sku']),
+    Schema::index('promotion_products', 'promotions_by_sku', ['sku']),
+];

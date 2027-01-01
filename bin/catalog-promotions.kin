@@ -1,0 +1,49 @@
+use Kin\Cli\ExitStatus;
+use Kin\Database\Query;
+use Kin\Database\ReadTransactionFailure;
+use Kin\Database\Sqlite;
+use Kin\Database\SqliteFailure;
+use Kin\IO\Stderr;
+
+enum PromotionRelation
+{
+    #[BelongsToMany('promotion_products.promotion_id', 'promotion_products.sku')]
+    case Products;
+}
+
+#[Row] #[Record] final class Product
+{
+    public String $sku;
+}
+
+#[Row] #[Record] final class Promotion
+{
+    public String $code;
+    public List<Product> $products;
+}
+
+#[Effects(Effect::SqliteLiveRead, Effect::SqliteReadScope, Effect::Stdout, Effect::Stderr)]
+$result = Sqlite::readTransaction<List<Promotion>, String>('catalog', fn ($tx) {
+    return $tx->all<Promotion>(Query::table('promotions')->orderBy('code')
+        ->with(products: PromotionRelation::Products, maxRows: 400), maxRows: 100);
+});
+($promotions, $error) = match ($result) {
+    Ok($rows) => ($rows, ''),
+    Err(ReadTransactionFailure::Busy) => ([], "Catalog database busy.\n"),
+    Err(ReadTransactionFailure::Read($reason)) => ([], match ($reason == SqliteFailure::TooManyRows) {
+        true => "Catalog exceeds 100 promotions or 400 memberships.\n",
+        false => "Could not read promotions.\n",
+    }),
+    Err($failure) => ([], "Could not read promotions.\n"),
+};
+if (!$error->isEmpty()) {
+    Stderr::write($error);
+    return ExitStatus::Failure;
+}
+if ($promotions->isEmpty()) { echo "No promotions.\n"; }
+foreach ($promotions as $promotion) {
+    $skus = $promotion->products->map(fn ($product) => $product->sku);
+    $list = match ($skus->isEmpty()) { true => 'none', false => $skus->join(', ') };
+    echo "{$promotion->code}: {$list}\n";
+}
+return ExitStatus::Success;
