@@ -172,3 +172,16 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
             missing = subprocess.run(request, capture_output=True)
             assert missing.returncode == 1 and not missing.stdout
             assert missing.stderr == b'Invoice not found.\n'
+
+        pickup = ['./build/create-pickup', writer]
+        summary = subprocess.check_output(pickup, text=True)
+        duplicate = subprocess.run(pickup, capture_output=True)
+        assert duplicate.returncode == 1 and not duplicate.stdout
+        # The duplicate invoice must roll back the second billing address too.
+        assert connection.execute("SELECT count(*) FROM addresses WHERE label = 'Counter'").fetchone() == (1,)
+        [(delivery, invoice, billing)] = connection.execute('''
+            SELECT d.id, i.id, a.id FROM deliveries d
+            JOIN invoices i ON i.id = d.invoice_id JOIN addresses a ON a.id = d.billing_id
+            WHERE i.number = 'INV-PICKUP' AND i.paid = 0 AND a.label = 'Counter' AND d.shipping_id IS NULL
+        ''').fetchall()
+        assert summary == f'Pickup {delivery} for invoice {invoice}, billing address {billing}\n'

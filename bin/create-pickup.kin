@@ -1,0 +1,39 @@
+use Kin\Cli\ExitStatus;
+use Kin\Database\Query;
+use Kin\Database\Sqlite;
+use Kin\Database\SqliteWriteFailure;
+use Kin\Database\TransactionFailure;
+use Kin\IO\Stderr;
+
+enum InvoiceRelation
+{
+    #[HasMany('invoices.id', 'deliveries.invoice_id')]
+    case Deliveries;
+}
+
+#[Row] #[Record] final class Pickup
+{
+    public Int $billing_id;
+}
+
+#[Effects(Effect::SqliteWrite, Effect::Stdout, Effect::Stderr)]
+$result = Sqlite::transaction<String, String>('payments', fn ($tx) {
+    $billing = $tx->insertGetId(Query::table('addresses')->insert(label: 'Counter'))?;
+    $invoice = $tx->insertGetId(Query::table('invoices')->insert(number: 'INV-PICKUP', paid: 0))?;
+    $delivery = $tx->insertGetId(InvoiceRelation::Deliveries->create(parent: $invoice, row: new Pickup($billing)))?;
+    return Ok("Pickup {$delivery} for invoice {$invoice}, billing address {$billing}\n");
+}, maxChanges: 3);
+($ok, $message) = match ($result) {
+    Ok($summary) => (true, $summary),
+    Err(TransactionFailure::Database($reason)) => match ($reason == SqliteWriteFailure::CommitUnknown) {
+        true => (false, "Check INV-PICKUP before retrying.\n"),
+        false => (false, "Could not create pickup.\n"),
+    },
+    Err($failure) => (false, "Could not create pickup.\n"),
+};
+if (!$ok) {
+    Stderr::write($message);
+    return ExitStatus::Failure;
+}
+echo $message;
+return ExitStatus::Success;

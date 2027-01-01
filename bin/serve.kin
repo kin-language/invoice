@@ -188,6 +188,32 @@ function splitCalculator(Request $request, Query $query, Int $defaultPayers): Re
 }
 
 #[Pure]
+function invoiceErrors(List<InputFailure> $errors): Result<Response, HttpFailure>
+{
+    $issues = $errors->map(fn ($error) => match ($error) {
+        InputFailure::InvalidJson($cause) => match ($cause) {
+            JsonFailure::WrongType($path) => "type:{$path}",
+            JsonFailure::MissingField($path) => "missing:{$path}",
+            JsonFailure::NumberRange($path) => "range:{$path}",
+            JsonFailure::Validation($path, $reason) => "{$reason}:{$path}",
+            JsonFailure::InvalidDecimal($path) => "decimal:{$path}",
+            JsonFailure::UnknownEnum($path) => "enum:{$path}",
+            JsonFailure::DuplicateKey($path) => 'duplicate',
+            JsonFailure::UnknownField($path) => 'unknown',
+            JsonFailure::Syntax($at) => 'syntax',
+            JsonFailure::ResourceLimit => 'limit',
+        },
+        InputFailure::UnsupportedMediaType => 'media',
+        InputFailure::InvalidUtf8 => 'utf8',
+        InputFailure::MissingBody => 'missing',
+        InputFailure::TooLarge => 'large',
+        InputFailure::InvalidForm($cause) => 'form',
+    });
+    if (($issues->first() ?? '') == 'media') { return Response::empty(415); }
+    return Response::json($issues, 400);
+}
+
+#[Pure]
 function respond(Request $request, RouteMatch<Action> $hit, Int $defaultPayers): Result<Response, HttpFailure>
 {
     if ($hit->action == Action::UseWords) {
@@ -204,9 +230,8 @@ function respond(Request $request, RouteMatch<Action> $hit, Int $defaultPayers):
             Ok($query) => splitCalculator($request, $query, $defaultPayers),
         };
     }
-    return match ($request->json<Invoice>()) {
-        Err(InputFailure::UnsupportedMediaType) => Response::empty(415),
-        Err($failure) => Response::empty(400),
+    return match ($request->validateJson<Invoice>()) {
+        Err($errors) => invoiceErrors($errors),
         Ok($invoice) => match ($hit->action == Action::Total) {
             true => invoiceTotal($invoice),
             false => match (invoiceView($invoice)) {

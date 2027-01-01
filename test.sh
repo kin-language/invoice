@@ -29,6 +29,7 @@ python3 tests/sqlite.py
 "${KIN:-kin}" build bin/draft-discounts.kin
 python3 tests/renumber.py
 "${KIN:-kin}" build bin/record-payment.kin
+"${KIN:-kin}" build bin/create-pickup.kin
 "${KIN:-kin}" build bin/outstanding.kin
 "${KIN:-kin}" build bin/payment-report.kin
 "${KIN:-kin}" build bin/deliveries.kin

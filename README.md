@@ -155,7 +155,9 @@ Rebuild the listener after editing a template. The binary embeds the templates. 
 invoice_write --json '{"items":[{"name":"Pen","unitCents":245,"quantity":2}],"discountCents":25}' "$base/invoice" -o build/invoice.html
 ```
 
-Both POST routes read invoice fields only from the body with `$request->json<Invoice>()`. Query parameters cannot supply or override them. Send `Content-Type: application/json` with an optional UTF-8 charset. After CSRF validation, missing or unsupported media types, including forms and `+json` types, return 415 for a nonempty body. Invalid invoices return 400. Bodies over 1 MiB return 413.
+Both POST routes read invoice fields only from the body with `$request->validateJson<Invoice>()`. Query parameters cannot supply or override them. Send `Content-Type: application/json` with an optional UTF-8 charset. After CSRF validation, missing or unsupported media types, including forms and `+json` types, return 415 for a nonempty body. Bodies over 1 MiB return 413.
+
+Invalid invoices return 400 with a JSON array of issues. For example, `{"items":[{"name":"Pen","unitCents":false},{"name":"Book"}]}` gives `["type:/items/0/unitCents","missing:/items/1/unitCents"]`. The response omits submitted values and hides unknown and duplicate key names. More than 16 issues return `["limit"]`.
 
 Kin’s `dispatchSessionWith<SplitDefaults, SplitDefaults>` passes the listener’s read-only fallback to the route handler alongside the browser’s session. `state: new SplitDefaults(4)` creates the fallback once at startup. Saving a different count changes only that browser’s session. Deleting the session restores the shared fallback.
 
@@ -778,6 +780,7 @@ The fixture supplies these four database grants alongside the HTTPS listener and
 
 ```sh
 kin build bin/record-payment.kin
+kin build bin/create-pickup.kin
 kin build bin/outstanding.kin
 kin build bin/payment-report.kin
 kin build bin/deliveries.kin
@@ -795,6 +798,8 @@ The fixture first assigns `PAY-001` to another invoice. The insert fails, and th
 With the conflicts removed, both writes commit and the command prints `Receipts recorded: 1`. A repeat attempt finds no outstanding invoice and aborts before inserting another receipt. The fixture checks both tables and removes the temporary database. No payment service is involved.
 
 ## Check billing and shipping destinations together
+
+[create-pickup](bin/create-pickup.kin) creates a billing address, an unpaid `INV-PICKUP` invoice and a delivery in one transaction. `$tx->insertGetId()` returns the address and invoice IDs from two typed inserts. A `HasMany` relationship uses the invoice ID as the parent and the address ID for billing. The command prints all three IDs only after commit. It needs only `--allow-sqlite-write=payments=PATH` on a migrated demo database. The [payment fixture](tests/payment.py) checks the links and repeats the command to verify that a duplicate invoice rolls back the new address.
 
 [deliveries](bin/deliveries.kin) lists up to 100 deliveries by ID. The [fourth payments migration](database/migrations/payments/0004_create_deliveries.kin) links each delivery to an invoice and uses two foreign keys into `addresses`. The demo stores only labels, not postal details.
 
