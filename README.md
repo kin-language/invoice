@@ -8,7 +8,7 @@ The SQLite fixtures need Python 3 with `sqlite3`. Migrations and writes also nee
 
 ## Cache Blood packages
 
-Before the first offline build, run these commands individually from the **Kin compiler checkout** with Blood 0.0.29:
+Before the first offline build, run these commands individually from the **Kin compiler checkout** with Blood 0.0.30:
 
 | Command | Needed for | Expected exit |
 | --- | --- | --- |
@@ -70,7 +70,7 @@ Clients can reuse one HTTPS connection for up to 50 requests, including the firs
 
 On Ctrl-C or SIGTERM, Kin stops accepting connections, closes unfinished uploads and handshakes, and returns 503 to queued session requests. With `drainTimeoutMs: 5000`, running handlers, responses and TLS shutdown share a five-second budget. If it expires, Kin closes the remaining sockets and waits for workers before exiting with an error. A write can still commit even if the client misses the reply.
 
-Use synthetic data only. Blood 0.0.29's TLS integration remains unaudited. Other local processes can reach this development server without authenticating. The default demo and test suite never open a listening socket.
+Use synthetic data only. Blood 0.0.30's TLS integration remains unaudited. Other local processes can reach this development server without authenticating. The default demo and test suite never open a listening socket.
 
 First [cache the HTTPS dependencies](#cache-blood-packages), then run the following commands from Invoice.
 
@@ -365,6 +365,8 @@ printf '%s\n' '{"items":[{"name":"Pen","unitCents":245,"quantity":2}],"discountC
 
 The importer reads one UTF-8 JSON invoice up to 1 MiB. On success it prints the invoice with defaults and the total to stdout, then exits with status 0. The example prints `Imported total: 465 cents`.
 
+JSON invoices accept 0 to 4,096 items plus optional shipping. Each line, including shipping, allows up to 255 Unicode code points in its name and a quantity from 0 to 1,000,000. Unit prices and all discounts range from 0 to 999,999,999 cents. Even the largest invoice fits in a signed 64-bit total. Kin checks these bounds when decoding and encoding JSON, including on the HTTPS routes. The importer reports the failed rule and field, for example `Json::Range at /items/0/quantity`.
+
 Choose an output format after the `--` separator. `--format=preview` is the default. `--format=json` prints only the invoice with defaults, so another command can read it. `--format=cents` prints only the integer total. This pipeline prints `465`:
 
 ```sh
@@ -647,6 +649,8 @@ The [payment label reader](src/Billing/reconciliation.kin) decodes unpadded Base
 Run `kin bindings bin/invoice.kin` to see the `review` group that Kin supplies to `paymentsFor` through `#[Tag('review')] List<PaymentReviewRule> $rules`. [PendingPayment](src/Billing/PendingPayment.kin) flags the pending `INV-007` entry and [AmbiguousReference](src/Billing/AmbiguousReference.kin) flags the 1,200-cent batch naming two invoices. The rules run in declaration order and only report issues. Replacing the provider's list with `[]` silences both notices and leaves `INV-007` settled at 3,862 cents. Removing the provider entirely is a compile error.
 
 The [weekly settlement report](src/Billing/Settlement.kin) reads a newest-first processor export for the four credited payments. `#[JsonName]` maps `settled_on` and `amount_cents` to Kin fields. Only `Settlement` opts into `#[AllowExtraFields]` to skip processor metadata such as `method`; invoice imports stay strict.
+
+The processor owns the optional `receipt` object or array. `JsonSubtree` preserves up to 1 MiB per receipt, including whitespace, key order, escapes and number spelling. The report prints the sample receipt verbatim after the weekly totals. It uses only the integer `amount_cents` (0 to 999,999,999) for arithmetic, never the receipt's `9.650e0`.
 
 The report sorts the ISO dates and groups them by Monday with `startOfWeek()`. February 29, March 1 and Sunday March 3 contribute 2,897 cents to the week of February 26. Monday March 4 starts a new week with 965 cents. Together they account for all 3,862 cents.
 

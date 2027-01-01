@@ -91,6 +91,7 @@ function renderInvoice(String $text, String $format = 'preview'): (Bool, String)
         Err(JsonFailure::MissingField($path)) => (false, "Missing field at {$path}\n"),
         Err(JsonFailure::UnknownField($path)) => (false, "Unknown field at {$path}\n"),
         Err(JsonFailure::DuplicateKey($path)) => (false, "Duplicate key at {$path}\n"),
+        Err(JsonFailure::Validation($path, $reason)) => (false, "{$reason} at {$path}\n"),
         Err($error) => (false, "Invalid invoice JSON.\n"),
     };
 }

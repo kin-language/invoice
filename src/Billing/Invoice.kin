@@ -4,7 +4,9 @@ namespace App\Billing;
 #[Record]
 final class Invoice
 {
+    #[Count(min: 0, max: 4096)]
     #[DefaultValue([])] public List<LineItem> $items;
+    #[Range(min: 0, max: 999999999)]
     #[DefaultValue(0)] public Int $discountCents;
     #[DefaultValue(null)] public ?LineItem $shipping;
 

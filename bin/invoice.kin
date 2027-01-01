@@ -193,7 +193,8 @@ if ($result != null) {
 
 echo "\nINV-007 settlements by week\n";
 $export = '['
-    . '{"settled_on":"2024-03-04","amount_cents":965,"method":"card"},'
+    . '{"settled_on":"2024-03-04","amount_cents":965,"method":"card",'
+    . '"receipt":{ "reference": "card-\\u0037", "amount": 9.650e0 }},'
     . '{"settled_on":"2024-03-03","amount_cents":965,"method":"transfer"},'
     . '{"settled_on":"2024-03-01","amount_cents":966,"method":"card"},'
     . '{"settled_on":"2024-02-29","amount_cents":966,"method":"transfer"}]';

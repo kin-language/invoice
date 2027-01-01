@@ -4,9 +4,11 @@ namespace App\Billing;
 #[Record]
 final class LineItem
 {
-    public String $name;
-    public Int $unitCents;
+    #[MaxCodePoints(255)] public String $name;
+    #[Range(min: 0, max: 999999999)] public Int $unitCents;
+    #[Range(min: 0, max: 1000000)]
     #[DefaultValue(1)] public Int $quantity;
+    #[Range(min: 0, max: 999999999)]
     #[DefaultValue(0)] public Int $discountCents;
 
     // Return the SKU and receipt name, excluding any description after " | ".

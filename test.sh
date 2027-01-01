@@ -117,6 +117,7 @@ for field in 'shipping[city]' 'shipping[city]=' 'shipping[city]=Zug'; do
 done
 
 "${KIN:-kin}" build bin/import.kin
+python3 tests/invoice_json.py
 invoice='{"items":[{"name":"Pen","unitCents":245,"quantity":2}],"discountCents":25}'
 printf '%s\n' "$invoice" | ./build/import --allow-stdin > build/import.txt 2> build/import.err
 test ! -s build/import.err
