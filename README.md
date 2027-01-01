@@ -419,6 +419,7 @@ To build just this command, run `kin build bin/import-file.kin`. Replace `build/
 ```sh
 kin build bin/catalog-quote.kin
 kin build bin/catalog.kin
+kin build bin/catalog-usage.kin
 python3 tests/catalog.py
 ```
 
@@ -427,6 +428,18 @@ The fixture applies the [catalog migration](database/migrations/catalog/0001_cre
 `Schema::stringId('sku', maxBytes: 32)` requires 1 to 32 UTF-8 bytes. `Schema::foreignStringId('sku', 'products', 'sku')` inherits that limit.
 
 `join(QuoteLineRelation::Product)` follows the `#[BelongsTo]` relationship from `quote_lines.sku` to `products.sku`. Two lines for `PEN` share a price but keep their own quantities and positions. The command reads up to 1,000 lines in line ID order with one `--allow-sqlite-live-read=catalog=PATH` grant. Run `kin permissions bin/catalog-quote.kin` to see the relationship and both columns.
+
+## See which quotes use each product
+
+[catalog-usage](bin/catalog-usage.kin) lists each SKU once, including products with no quote lines. It reads every quote in the catalog, so use it only when the caller can see them all.
+
+```sh
+./build/catalog-usage --allow-sqlite-live-read=catalog=PATH --allow-sqlite-read-scope=catalog
+```
+
+Inside `readTransaction`, `with(lines: ProductRelation::Lines, maxRows: 400)` follows the `HasMany` relationship back from products to quote lines. Kin reads up to 100 products in SKU order, then loads their lines in one query in the same snapshot. Each list follows ascending line ID, even when quote numbers sort differently. For example, the fixture prints `PEN: Q-009 × 4, Q-001 × 2, Q-001 × 1`.
+
+The 400-line limit applies across all products. With 200 lines each for `01` and `1`, adding one line for `BOOK` makes the command exit with status 1 and no partial output. Run `kin permissions bin/catalog-usage.kin` to see both queries and their limits.
 
 ## Browse the catalog by SKU or price
 

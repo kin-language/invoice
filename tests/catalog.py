@@ -14,6 +14,8 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
                     f'--allow-sqlite-migrate=catalog={db}'], check=True)
     quote = ['./build/catalog-quote', f'--allow-sqlite-live-read=catalog={db}']
     catalog = ['./build/catalog', f'--allow-sqlite-live-read=catalog={db}']
+    usage = ['./build/catalog-usage', catalog[1], '--allow-sqlite-read-scope=catalog']
+    assert subprocess.check_output(usage) == b'No products.\n'
     assert subprocess.check_output(catalog, timeout=10) == b'No products.\n'
     with closing(sqlite3.connect(db, isolation_level=None)) as connection:
         connection.execute('PRAGMA foreign_keys=ON')
@@ -62,3 +64,20 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
             expected = '\n'.join(''.join(f'{sku}: {prices[sku]} cents\n' for sku in page) for page in pages)
             command = [*catalog, '--', *flags] if flags else catalog
             assert subprocess.check_output(command, text=True, timeout=10) == expected
+
+        # Insert last, but sort first by line ID, before both Q-001 entries.
+        connection.execute("INSERT INTO quote_lines VALUES (-1, 'Q-009', 'PEN', 4)")
+        assert subprocess.check_output(usage, text=True) == (
+            '01: none\n1: none\nBOOK: Q-001 × 1\nPAD: none\n'
+            'PEN: Q-009 × 4, Q-001 × 2, Q-001 × 1\n'
+            f'{boundary}: Q-002 × 1\npen: Q-001 × 3\n')
+
+        # Each SKU stays below 400. Only the combined count exceeds the cap.
+        connection.execute('DELETE FROM quote_lines')
+        connection.executemany(line, [('Q-010', '01', 1), ('Q-011', '1', 2)] * 200)
+        full = subprocess.check_output(usage, text=True)
+        assert full.count('Q-010 × 1') == full.count('Q-011 × 2') == 200
+        connection.execute(line, ('Q-012', 'BOOK', 1))
+        overflow = subprocess.run(usage, capture_output=True)
+        assert overflow.returncode == 1 and not overflow.stdout
+        assert overflow.stderr == b'Catalog exceeds 100 products or 400 quote lines.\n'

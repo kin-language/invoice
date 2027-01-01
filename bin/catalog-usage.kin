@@ -1,0 +1,50 @@
+use Kin\Cli\ExitStatus;
+use Kin\Database\Query;
+use Kin\Database\ReadTransactionFailure;
+use Kin\Database\Sqlite;
+use Kin\Database\SqliteFailure;
+use Kin\IO\Stderr;
+
+enum ProductRelation
+{
+    #[HasMany('products.sku', 'quote_lines.sku')]
+    case Lines;
+}
+
+#[Row] #[Record] final class QuotedQuantity
+{
+    public String $quote_number;
+    public Int $quantity;
+}
+
+#[Row] #[Record] final class ProductUsage
+{
+    public String $sku;
+    public List<QuotedQuantity> $lines;
+}
+
+#[Effects(Effect::SqliteLiveRead, Effect::SqliteReadScope, Effect::Stdout, Effect::Stderr)]
+$result = Sqlite::readTransaction<List<ProductUsage>, String>('catalog', fn ($tx) {
+    return $tx->all<ProductUsage>(Query::table('products')->orderBy('sku')
+        ->with(lines: ProductRelation::Lines, maxRows: 400), maxRows: 100);
+});
+($products, $error) = match ($result) {
+    Ok($rows) => ($rows, ''),
+    Err(ReadTransactionFailure::Busy) => ([], "Catalog database busy.\n"),
+    Err(ReadTransactionFailure::Read($reason)) => ([], match ($reason == SqliteFailure::TooManyRows) {
+        true => "Catalog exceeds 100 products or 400 quote lines.\n",
+        false => "Could not read catalog usage.\n",
+    }),
+    Err($failure) => ([], "Could not read catalog usage.\n"),
+};
+if (!$error->isEmpty()) {
+    Stderr::write($error);
+    return ExitStatus::Failure;
+}
+if ($products->isEmpty()) { echo "No products.\n"; }
+foreach ($products as $product) {
+    $lines = $product->lines->map(fn ($line) => "{$line->quote_number} × {$line->quantity}");
+    $usage = match ($lines->isEmpty()) { true => 'none', false => $lines->join(', ') };
+    echo "{$product->sku}: {$usage}\n";
+}
+return ExitStatus::Success;
