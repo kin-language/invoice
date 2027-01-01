@@ -230,17 +230,23 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
 
         eligible = [*promotions, '--', '--eligible']
         matching = [*promotions, '--', '--matching']
+        requirements = [*promotions, '--', '--requirements']
         connection.execute("UPDATE promotion_products SET minimum_quantity = 3 WHERE promotion_id = 2 AND sku = 'PEN'")
         connection.execute("UPDATE promotion_products SET minimum_quantity = 2 WHERE sku = '01'")
         connection.execute("UPDATE promotion_products SET minimum_quantity = 0 WHERE sku = 'pen'")
         for price, quantity in [(0, 2), (249, 2), (250, 1), (250, 2), (250, 3), (1299, 3)]:
             check_thresholds(price, quantity)
-            matches = connection.execute('''
-                SELECT p.code, i.sku FROM promotions p
+            assignments = connection.execute('''
+                SELECT p.code, i.sku, m.minimum_quantity FROM promotions p
                 LEFT JOIN (promotion_products m JOIN products i ON m.sku = i.sku)
                   ON m.promotion_id = p.id AND i.unit_cents <= ? AND m.minimum_quantity BETWEEN 1 AND ?
                 ORDER BY p.code, i.unit_cents, m.minimum_quantity, i.sku
             ''', (price, quantity)).fetchall()
+            details = promotion_report((code, f'{sku} (min {minimum})')
+                                       for code, sku, minimum in assignments if sku is not None)
+            assert subprocess.check_output([*requirements, str(price), str(quantity)], text=True) == (
+                details or 'No matching promotions.\n')
+            matches = [(code, sku) for code, sku, minimum in assignments]
             output = subprocess.check_output([*eligible, str(price), str(quantity)], text=True)
             assert output == promotion_report(matches)
             expected = promotion_report((code, sku) for code, sku in matches if sku is not None)
