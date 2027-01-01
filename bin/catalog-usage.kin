@@ -27,27 +27,48 @@ enum ProductRelation
 #[Effects(Effect::Args, Effect::SqliteLiveRead, Effect::SqliteReadScope, Effect::Stdout, Effect::Stderr)]
 $args = Args::all();
 $multiUnit = $args == ['--multi-unit'];
-if (!$args->isEmpty() && !$multiUnit) {
-    Stderr::write("Usage: catalog-usage --allow-sqlite-live-read=catalog=PATH --allow-sqlite-read-scope=catalog [-- --multi-unit]\n");
+$mode = $args[0] ?? '';
+?String $anchor = match ($args[1]) { Some($value) => $value, None => null };
+$backward = $mode == '--before';
+$paged = $args == ['--page'] || (($backward || $mode == '--after') && $args->count() == 2);
+if ((!$args->isEmpty() && !$multiUnit && !$paged) ||
+    ($anchor != null && ($anchor->isEmpty() || $anchor->byteLength() > 32))) {
+    Stderr::write("Usage: catalog-usage --allow-sqlite-live-read=catalog=PATH --allow-sqlite-read-scope=catalog [-- --multi-unit|--page|--after SKU|--before SKU]\n");
     return ExitStatus::Usage;
 }
-$result = Sqlite::readTransaction<List<ProductUsage>, String>('catalog', fn ($tx) {
-    if ($multiUnit) {
-        return $tx->all<ProductUsage>(Query::table('products')->orderBy('sku')
-            ->with(lines: ProductRelation::Lines->where('quantity', '>=', 2)->orderByDesc('quantity'),
-                maxRows: 400), maxRows: 100);
+$result = Sqlite::readTransaction<(List<ProductUsage>, ?String), String>('catalog', fn ($tx) {
+    if ($backward) {
+        $page = $tx->page<ProductUsage>(Query::table('products')->orderBy('sku')
+            ->with(lines: ProductRelation::Lines, maxRows: 998), size: 2, before: $anchor)?;
+        return Ok(($page->items, $page->previous));
     }
-    return $tx->all<ProductUsage>(Query::table('products')->orderBy('sku')
-        ->with(lines: ProductRelation::Lines, maxRows: 400), maxRows: 100);
+    if ($paged) {
+        $page = $tx->page<ProductUsage>(Query::table('products')->orderBy('sku')
+            ->with(lines: ProductRelation::Lines, maxRows: 998), size: 2, after: $anchor)?;
+        return Ok(($page->items, $page->next));
+    }
+    if ($multiUnit) {
+        $rows = $tx->all<ProductUsage>(Query::table('products')->orderBy('sku')
+            ->with(lines: ProductRelation::Lines->where('quantity', '>=', 2)->orderByDesc('quantity'),
+                maxRows: 400), maxRows: 100)?;
+        return Ok(($rows, null));
+    }
+    $rows = $tx->all<ProductUsage>(Query::table('products')->orderBy('sku')
+        ->with(lines: ProductRelation::Lines, maxRows: 400), maxRows: 100)?;
+    return Ok(($rows, null));
 });
-($products, $error) = match ($result) {
-    Ok($rows) => ($rows, ''),
-    Err(ReadTransactionFailure::Busy) => ([], "Catalog database busy.\n"),
-    Err(ReadTransactionFailure::Read($reason)) => ([], match ($reason == SqliteFailure::TooManyRows) {
-        true => "Catalog exceeds 100 products or 400 quote lines.\n",
+$limit = match ($paged) {
+    true => "Page exceeds 998 quote lines.\n",
+    false => "Catalog exceeds 100 products or 400 quote lines.\n",
+};
+(($products, $resume), $error) = match ($result) {
+    Ok($data) => ($data, ''),
+    Err(ReadTransactionFailure::Busy) => (([], null), "Catalog database busy.\n"),
+    Err(ReadTransactionFailure::Read($reason)) => (([], null), match ($reason == SqliteFailure::TooManyRows) {
+        true => $limit,
         false => "Could not read catalog usage.\n",
     }),
-    Err($failure) => ([], "Could not read catalog usage.\n"),
+    Err($failure) => (([], null), "Could not read catalog usage.\n"),
 };
 if (!$error->isEmpty()) {
     Stderr::write($error);
@@ -58,5 +79,8 @@ foreach ($products as $product) {
     $lines = $product->lines->map(fn ($line) => "{$line->quote_number} × {$line->quantity}");
     $usage = match ($lines->isEmpty()) { true => 'none', false => $lines->join(', ') };
     echo "{$product->sku}: {$usage}\n";
+}
+if ($resume != null) {
+    echo match ($backward) { true => "Before: {$resume}\n", false => "After: {$resume}\n" };
 }
 return ExitStatus::Success;

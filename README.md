@@ -444,6 +444,18 @@ Inside `readTransaction`, `with(lines: ProductRelation::Lines, maxRows: 400)` fo
 
 The 400-line limit counts matching lines across all products. With 200 multi-unit lines each for `01` and `1`, a single-unit line for `BOOK` puts only the unfiltered report over the limit. Raising that line to two units makes both commands exit with status 1 and no partial output. Run `kin permissions bin/catalog-usage.kin` to inspect the filters, ordering and limits.
 
+### Read one page of quote lines by product
+
+Use `--page` to see the first two products with all their lines. Pass the last SKU to `--after` for the next page or the first SKU to `--before` for the preceding page. Both directions display SKUs in ascending order. The fixture starts with distinct SKUs `01` and `1`:
+
+```sh
+./build/catalog-usage --allow-sqlite-live-read=catalog=PATH --allow-sqlite-read-scope=catalog -- --page
+./build/catalog-usage --allow-sqlite-live-read=catalog=PATH --allow-sqlite-read-scope=catalog -- --after 1
+./build/catalog-usage --allow-sqlite-live-read=catalog=PATH --allow-sqlite-read-scope=catalog -- --before BOOK
+```
+
+An `After:` or `Before:` line gives the position to continue in that direction. Each invocation reads one fresh snapshot. `$tx->page` with a final `with()` loads lines only for the two visible products. They share a limit of 998 lines, leaving two rows for the products in the 1,000-row budget. Kin checks for one more product without charging its rows or bytes. A 999th visible line fails the page without printing a partial report.
+
 ## Browse the catalog by SKU or price
 
 [catalog](bin/catalog.kin) reads two products per page from the same WAL database. A blank line separates pages. Use `--backward` to start at the end and visit earlier pages, keeping each page in ascending order.

@@ -72,6 +72,15 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
             'PEN: Q-009 × 4, Q-001 × 2, Q-001 × 1\n'
             f'{boundary}: Q-002 × 1\npen: Q-001 × 3\n')
 
+        page = [*usage, '--']
+        assert subprocess.check_output([*page, '--page'], text=True) == '01: none\n1: none\nAfter: 1\n'
+        assert subprocess.check_output([*page, '--after', '1'], text=True) == (
+            'BOOK: Q-001 × 1\nPAD: none\nAfter: PAD\n')
+        assert subprocess.check_output([*page, '--before', 'PEN'], text=True) == (
+            'BOOK: Q-001 × 1\nPAD: none\nBefore: BOOK\n')
+        assert subprocess.check_output([*page, '--before', 'BOOK'], text=True) == '01: none\n1: none\n'
+        assert subprocess.check_output([*page, '--after', boundary], text=True) == 'pen: Q-001 × 3\n'
+
         multi = [*usage, '--', '--multi-unit']
         connection.executemany(line, [('Q-008', 'PEN', 5), ('Q-003', 'PEN', 4)])
         assert subprocess.check_output(multi, text=True) == (
@@ -92,3 +101,14 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         connection.execute("UPDATE quote_lines SET quantity = 2 WHERE sku = 'BOOK'")
         matched = subprocess.run(multi, capture_output=True)
         assert matched.returncode == 1 and not matched.stdout and matched.stderr == overflow.stderr
+
+        # Two visible products plus 998 lines fill the scope. BOOK is lookahead only.
+        connection.executemany(line, [('Q-013', '01', 4), ('Q-014', '1', 5)] * 299)
+        first = subprocess.check_output([*page, '--page'], text=True)
+        assert first.count(' × ') == 998 and first.endswith('After: 1\n') and 'Q-012' not in first
+        assert subprocess.check_output([*page, '--after', '1'], text=True) == (
+            'BOOK: Q-012 × 2\nPAD: none\nAfter: PAD\n')
+        connection.execute(line, ('Q-015', '01', 1))
+        over_page = subprocess.run([*page, '--page'], capture_output=True)
+        assert over_page.returncode == 1 and not over_page.stdout
+        assert over_page.stderr == b'Page exceeds 998 quote lines.\n'
