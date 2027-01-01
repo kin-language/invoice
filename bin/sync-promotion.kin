@@ -1,0 +1,47 @@
+use App\Catalog\PromotionRelation;
+use Kin\Cli\Args;
+use Kin\Cli\ExitStatus;
+use Kin\Database\Sqlite;
+use Kin\Database\SqliteFailure;
+use Kin\Database\SqliteWriteFailure;
+use Kin\Database\SyncResult;
+use Kin\Database\TransactionFailure;
+use Kin\IO\Stderr;
+
+#[Effects(Effect::Args, Effect::SqliteWrite, Effect::SqliteTransactionRead, Effect::Stdout, Effect::Stderr)]
+$args = Args::all();
+$id = match (Json::decode<Int>($args[0] ?? '0')) { Ok($value) => $value, Err($failure) => 0 };
+List<String> $skus = match (Json::decode<List<String>>($args[1] ?? '[]')) {
+    Ok($items) => $items,
+    Err($failure) => [],
+};
+if ($args->count() != 2 || $id < 1 || $skus->isEmpty() || $skus->count() > 100) {
+    Stderr::write("Expected PROMOTION_ID and a complete JSON array of 1 to 100 distinct SKUs.\n");
+    return ExitStatus::Usage;
+}
+$result = Sqlite::transaction<SyncResult, String>('catalog', fn ($tx) {
+    return $tx->sync(PromotionRelation::Products, parent: $id, targets: $skus, maxCurrent: 100);
+}, maxChanges: 200);
+($ok, $message) = match ($result) {
+    Ok($changes) => (true, "Attached: {$changes->attached}\nDetached: {$changes->detached}\n"),
+    Err(TransactionFailure::Read($reason)) => (false, match ($reason == SqliteFailure::TooManyRows) {
+        true => "Promotion exceeds 100 current products.\n",
+        false => "Could not read promotion memberships.\n",
+    }),
+    Err(TransactionFailure::Database($reason)) => (false, match ($reason) {
+        SqliteWriteFailure::Constraint => "Check the promotion and supply distinct, existing SKUs.\n",
+        SqliteWriteFailure::CommitUnknown => "Check the promotion before retrying.\n",
+        SqliteWriteFailure::Busy => "Catalog database busy.\n",
+        SqliteWriteFailure::TooManyChanges => "Promotion change limit exceeded.\n",
+        SqliteWriteFailure::TooLarge => "Promotion data too large.\n",
+        SqliteWriteFailure::Query => "Invalid promotion query.\n",
+        SqliteWriteFailure::Io => "Catalog storage unavailable.\n",
+    }),
+    Err($failure) => (false, "Could not sync promotion.\n"),
+};
+if (!$ok) {
+    Stderr::write($message);
+    return ExitStatus::Failure;
+}
+echo $message;
+return ExitStatus::Success;

@@ -423,6 +423,7 @@ kin build bin/catalog-usage.kin
 kin build bin/catalog-audit.kin
 kin build bin/catalog-promotions.kin
 kin build bin/promotion-membership.kin
+kin build bin/sync-promotion.kin
 python3 tests/catalog.py
 ```
 
@@ -442,6 +443,18 @@ The fixture applies the [catalog migration](database/migrations/catalog/0001_cre
 ```
 
 `attach` accepts a positive promotion ID, a case-sensitive SKU (1 to 32 UTF-8 bytes) and a minimum quantity from 1 to 1000000. It rejects duplicate pairs and missing products or promotions. `detach` reports zero changes if the pair is absent. Both use `maxChanges: 1` and leave other memberships alone. The read-only reports below use the same [relationship](src/Catalog/PromotionRelation.kin) and [assignment](src/Catalog/Assignment.kin) without a write grant.
+
+## Replace a promotion’s complete product list
+
+Use [sync-promotion](bin/sync-promotion.kin) only when you know the full set of SKUs that should belong to one promotion. **Omitting a SKU removes its membership.** Never use a page or a filtered report as the input.
+
+```sh
+./build/sync-promotion --allow-sqlite-write=catalog=PATH --allow-sqlite-transaction-read=catalog -- 2 '["PEN","pen","PAD"]'
+```
+
+In the disposable fixture, promotion `2` starts with `PEN` and `BOOK`. This command keeps `PEN` at its three-unit minimum, removes `BOOK` and adds `pen` and `PAD` with the database default of one unit. It reports two attachments and one detachment after commit. Reordering the same list changes nothing. Use `attach` instead when a new product needs a custom minimum.
+
+Both grants are required. The transaction accepts 1 to 100 distinct existing SKUs, reads at most 100 current memberships and allows up to 200 changes for a full replacement. An empty array cannot clear a promotion. A missing product rolls back the replacement.
 
 ## List products eligible for each promotion
 

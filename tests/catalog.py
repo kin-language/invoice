@@ -234,6 +234,25 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         assert subprocess.check_output(detach) == b'Memberships changed: 0\n'
         assert connection.execute(snapshot).fetchall() == original
         assert subprocess.check_output(attach) == b'Memberships changed: 1\n'
+        sync = ['./build/sync-promotion', change[1], '--allow-sqlite-transaction-read=catalog', '--']
+        study = [*sync, '2']
+        for grant in sync[1:3]:
+            denied = subprocess.run([sync[0], grant, '--', '2', '["PEN","BOOK"]'], capture_output=True)
+            assert denied.returncode == 2 and not denied.stdout
+        for targets in [[], [1], ['PEN'] * 101]:
+            invalid = subprocess.run([*study, json.dumps(targets)], capture_output=True)
+            assert invalid.returncode == 2 and not invalid.stdout
+        for targets in [['PEN', 'PEN'], ['PAD', 'MISSING'], [''], [boundary + 'x']]:
+            rejected = subprocess.run([*study, json.dumps(targets)], capture_output=True)
+            assert rejected.returncode == 1 and not rejected.stdout
+            assert connection.execute(snapshot).fetchall() == sorted(original + [(2, 'PEN', 3)])
+        # Keep PEN's custom minimum, drop BOOK and use the default for both new links.
+        assert subprocess.check_output([*study, '["PEN","pen","PAD"]']) == b'Attached: 2\nDetached: 1\n'
+        assert subprocess.check_output([*study, '["PAD","PEN","pen"]']) == b'Attached: 0\nDetached: 0\n'
+        others = [row for row in original if row[0] != 2]
+        assert connection.execute(snapshot).fetchall() == [(2, 'PAD', 1), (2, 'PEN', 3), (2, 'pen', 1)] + others
+        assert subprocess.check_output([*study, '["PEN","BOOK"]']) == b'Attached: 1\nDetached: 2\n'
+        assert connection.execute(snapshot).fetchall() == sorted(original + [(2, 'PEN', 3)])
         memberships = connection.execute('''
             SELECT p.code, i.sku FROM promotions p
             LEFT JOIN promotion_products m ON m.promotion_id = p.id
@@ -316,6 +335,13 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         assert subprocess.check_output(promotions, text=True) == ''.join(
             f'{code}: {shared}\n' for code in ('MEMBER', 'NEW', 'STUDY', 'WELCOME'))
         connection.execute(membership, (5, 'ONE-MORE'))
+        before_sync = connection.execute(snapshot).fetchall()
+        too_many = subprocess.run([*sync, '5', '["PEN"]'], capture_output=True)
+        assert too_many.returncode == 1 and not too_many.stdout
+        assert too_many.stderr == b'Promotion exceeds 100 current products.\n'
+        assert connection.execute(snapshot).fetchall() == before_sync
+        complete = [sku for promo, sku, minimum in before_sync if promo == 2]
+        assert subprocess.check_output([*study, json.dumps(complete)]) == b'Attached: 0\nDetached: 0\n'
         page = [*requirements, '1299', '1']
         overflow = subprocess.run([*page, '--page'], capture_output=True)
         assert overflow.returncode == 1 and not overflow.stdout and overflow.stderr == b'Page exceeds 200 memberships.\n'
@@ -346,6 +372,10 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         check_thresholds(1299, 999999)
         connection.execute("UPDATE promotion_products SET minimum_quantity = 1000001 WHERE sku = 'ONE-MORE'")
         check_thresholds(1299, 999999)
+        replacement = [f'NEW-{i:02}' for i in range(100)]
+        connection.executemany(product, [(sku, 250) for sku in replacement])
+        assert subprocess.check_output([*study, json.dumps(replacement)]) == b'Attached: 100\nDetached: 100\n'
+        assert [row for row in connection.execute(snapshot) if row[0] == 2] == [(2, sku, 1) for sku in replacement]
         connection.executemany('INSERT INTO promotions (code) VALUES (?)', [(f'EXTRA{i}',) for i in range(97)])
         overflow = subprocess.run([*thresholds, '250', '2'], capture_output=True)
         assert overflow.returncode == 1 and not overflow.stdout and overflow.stderr == b'Catalog exceeds 100 promotions.\n'
