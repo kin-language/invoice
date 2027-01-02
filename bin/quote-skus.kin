@@ -1,0 +1,38 @@
+use Kin\Cli\Args;
+use Kin\Cli\ExitStatus;
+use Kin\Database\Query;
+use Kin\Database\Sqlite;
+use Kin\Database\SqliteFailure;
+use Kin\Database\SqliteLiveFailure;
+use Kin\IO\Stderr;
+
+#[Row] #[Record] final class QuotedProduct
+{
+    public String $sku;
+}
+
+#[Effects(Effect::Args, Effect::SqliteLiveRead, Effect::Stdout, Effect::Stderr)]
+$quotes = Args::all();
+if ($quotes->count() > 256) {
+    Stderr::write("Specify at most 256 quote numbers.\n");
+    return ExitStatus::Usage;
+}
+($products, $error) = match (Sqlite::liveAll<QuotedProduct>(
+    'catalog',
+    Query::table('quote_lines')->whereIn('quote_number', $quotes)->distinct()->orderBy('sku'),
+    maxRows: 100,
+)) {
+    Ok($rows) => ($rows, ''),
+    Err(SqliteLiveFailure::Busy) => ([], "Catalog database busy.\n"),
+    Err(SqliteLiveFailure::Read($reason)) => ([], match ($reason == SqliteFailure::TooManyRows) {
+        true => "More than 100 distinct SKUs.\n",
+        false => "Could not read quote SKUs.\n",
+    }),
+};
+if (!$error->isEmpty()) {
+    Stderr::write($error);
+    return ExitStatus::Failure;
+}
+if ($products->isEmpty()) { echo "No matching products.\n"; }
+foreach ($products as $product) { echo "{$product->sku}\n"; }
+return ExitStatus::Success;

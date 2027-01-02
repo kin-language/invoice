@@ -481,6 +481,7 @@ To build just this command, run `kin build bin/import-file.kin`. Replace `build/
 
 ```sh
 kin build bin/catalog-quote.kin
+kin build bin/quote-skus.kin
 kin build bin/quote-review.kin
 kin build bin/quote-coverage.kin
 kin build bin/catalog.kin
@@ -497,6 +498,14 @@ The fixture applies the [catalog migration](database/migrations/catalog/0001_cre
 `Schema::stringId('sku', maxBytes: 32)` requires 1 to 32 UTF-8 bytes. `Schema::foreignStringId('sku', 'products', 'sku')` inherits that limit.
 
 `join(QuoteLineRelation::Product)` follows the `#[BelongsTo]` relationship from `quote_lines.sku` to `products.sku`. Two lines for `PEN` share a price but keep their own quantities and positions. The command reads up to 1,000 lines in line ID order with one `--allow-sqlite-live-read=catalog=PATH` grant. Run `kin permissions bin/catalog-quote.kin` to see the relationship and both columns.
+
+### List products across selected quotes
+
+```sh
+./build/quote-skus --allow-sqlite-live-read=catalog=PATH -- Q-001 Q-002
+```
+
+[quote-skus](bin/quote-skus.kin) filters by up to 256 quote numbers with `whereIn`. With no numbers it prints `No matching products.` The row contains only `sku`, so `distinct()` lists each SKU once even when quantities differ across lines or quotes. `PEN` and `pen` stay separate. If more than 100 distinct SKUs match, the command fails without printing a partial list. The pricing command still counts every line.
 
 ### Review large quantities or high unit prices
 

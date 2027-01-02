@@ -23,6 +23,7 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
     subprocess.run([os.environ.get('KIN') or 'kin', 'migrate', 'apply', 'catalog',
                     f'--allow-sqlite-migrate=catalog={db}'], check=True)
     quote = ['./build/catalog-quote', f'--allow-sqlite-live-read=catalog={db}']
+    skus = ['./build/quote-skus', quote[1], '--']
     review = ['./build/quote-review', quote[1]]
     catalog = ['./build/catalog', f'--allow-sqlite-live-read=catalog={db}']
     usage = ['./build/catalog-usage', catalog[1], '--allow-sqlite-read-scope=catalog']
@@ -78,6 +79,8 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         connection.execute(line, ('Q-001', 'PEN', 1))
         assert subprocess.check_output(quote) == (
             b'PEN: 500 cents\nBOOK: 1299 cents\npen: 30 cents\nPEN: 250 cents\nQ-001: 2079 cents\n')
+        assert subprocess.check_output(skus) == b'No matching products.\n'
+        assert subprocess.check_output([*skus, 'Q-001', 'Q-001']) == b'BOOK\nPEN\npen\n'
 
         # BOOK meets two promotions. Its low minimum cannot qualify either PEN line.
         connection.execute("INSERT INTO promotions VALUES (1, 'BULK'), (2, 'READ')")
@@ -172,6 +175,7 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
 
         # Two visible products plus 998 lines fill the scope. BOOK is lookahead only.
         connection.executemany(line, [('Q-013', '01', 4), ('Q-014', '1', 5)] * 299)
+        assert subprocess.check_output([*skus, 'Q-010', 'Q-011', 'Q-013', 'Q-014']) == b'01\n1\n'
         first = subprocess.check_output([*page, '--page'], text=True)
         assert first.count(' × ') == 998 and first.endswith('After: 1\n') and 'Q-012' not in first
         assert subprocess.check_output([*page, '--after', '1'], text=True) == (
@@ -207,6 +211,8 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         assert subprocess.check_output(demand, text=True) == ''.join(
             f'{sku}: lines={n}, units={qty}\n' for sku, n, qty in ranked)
         connection.execute("INSERT INTO quote_lines (quote_number, sku, quantity) SELECT 'Q-022', sku, 2 FROM products")
+        excess = subprocess.run([*skus, 'Q-022'], capture_output=True)
+        assert excess.returncode == 1 and not excess.stdout and excess.stderr == b'More than 100 distinct SKUs.\n'
         failed = subprocess.run(demand, capture_output=True)
         assert failed.returncode == 1 and not failed.stdout and failed.stderr == b'Catalog exceeds 100 products.\n'
 
