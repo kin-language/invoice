@@ -944,6 +944,16 @@ Delivery 6 (invoice 42): bill to Office, ship to Office
 
 Two chained `with()` calls load billing and shipping independently in one snapshot. A null `shipping_id` means pickup, even when every delivery has a billing address. Run `kin permissions bin/deliveries.kin` to see the two paths. The [payment fixture](tests/payment.py) checks pickup, swapped and shared addresses, and rejection of a 101st delivery before any output.
 
+To check signature requirements and outcomes for up to 100 deliveries, run:
+
+```sh
+./build/deliveries --allow-sqlite-live-read=payments=PATH --allow-sqlite-read-scope=payments -- --signatures
+```
+
+The [fifth payments migration](database/migrations/payments/0005_add_delivery_signatures.kin) adds `signature_required` (`Bool`, default `false`) and `signature_received` (`?Bool`). Existing deliveries read as `optional, unrecorded`. `create-pickup` explicitly requires a signature but leaves the outcome unrecorded. A recorded `false` means `not received`; `true` means `received`.
+
+SQLite shows `BLOB` affinity to prevent automatic conversions. The constraints accept only integer 0 and 1, plus `NULL` for the outcome. Text `'1'`, real `1.0` and binary data fail the check.
+
 To see the latest delivery for each of up to 100 invoices, run:
 
 ```sh

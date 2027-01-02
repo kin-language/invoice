@@ -15,14 +15,28 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
     report = ['./build/payment-report', live, scope]
     deliveries = ['./build/deliveries', live, scope]
     latest = [*deliveries, '--', '--latest']
+    signatures = [*deliveries, '--', '--signatures']
+    delivery_insert = 'INSERT INTO deliveries (id, invoice_id, billing_id, shipping_id) VALUES '
     with connect(db) as connection:
         assert subprocess.check_output(deliveries) == b'No deliveries.\n'
         connection.execute("INSERT INTO addresses VALUES (1, 'Office'), (2, 'Depot')")
-        connection.execute('INSERT INTO deliveries VALUES (4, 17, 1, NULL)')
+        connection.execute(delivery_insert + '(4, 17, 1, NULL)')
         pickup = b'Delivery 4 (invoice 17): bill to Office, pickup\n'
         assert subprocess.check_output(deliveries) == pickup
         assert subprocess.check_output(latest) == b'INV-001: delivery 4, pickup\nINV-002: no delivery\n'
-        connection.execute('INSERT INTO deliveries VALUES (3, 42, 1, 2), (5, 17, 2, 1), (6, 42, 1, 1)')
+        connection.execute(delivery_insert + '(3, 42, 1, 2), (5, 17, 2, 1), (6, 42, 1, 1)')
+        connection.execute('UPDATE deliveries SET signature_required = 1, signature_received = 0 WHERE id = 3')
+        connection.execute('UPDATE deliveries SET signature_required = 1, signature_received = 1 WHERE id = 5')
+        assert subprocess.check_output(signatures) == (
+            b'Delivery 3: required, not received\nDelivery 4: optional, unrecorded\n'
+            b'Delivery 5: required, received\nDelivery 6: optional, unrecorded\n')
+        for field in ('signature_required', 'signature_received'):
+            for invalid in ['1', 1.0, -1, 2, b'\x01']:
+                try:
+                    connection.execute(f'UPDATE deliveries SET {field} = ? WHERE id = 4', (invalid,))
+                except sqlite3.IntegrityError:
+                    continue
+                raise AssertionError((field, invalid))
         assert subprocess.check_output(deliveries) == (
             b'Delivery 3 (invoice 42): bill to Office, ship to Depot\n' + pickup +
             b'Delivery 5 (invoice 17): bill to Depot, ship to Office\n'
@@ -37,9 +51,9 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         connection.execute("INSERT INTO addresses VALUES (3, 'Office')")
         connection.execute('UPDATE deliveries SET shipping_id = 3 WHERE id = 6')
         assert subprocess.check_output([*count, 'Office']) == b'Deliveries: 2\n'
-        connection.executemany('INSERT INTO deliveries VALUES (?, 17, 1, 2)', [(i,) for i in range(7, 103)])
+        connection.executemany(delivery_insert + '(?, 17, 1, 2)', [(i,) for i in range(7, 103)])
         assert len(subprocess.check_output(deliveries).splitlines()) == 100
-        connection.execute('INSERT INTO deliveries VALUES (103, 42, 2, NULL)')
+        connection.execute(delivery_insert + '(103, 42, 2, NULL)')
         # The latest pickup must not inherit delivery 6's shipping address.
         assert subprocess.check_output(latest) == (
             b'INV-001: delivery 102, ship to address 2\nINV-002: delivery 103, pickup\n')
@@ -53,15 +67,16 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
             b'{"deliveryId":5,"invoiceId":17,"addressId":1,"label":"Office"}\n'
             b'{"deliveryId":6,"invoiceId":42,"addressId":3,"label":"Office"}\n')
         assert subprocess.check_output([*ship, 'office']) == b''
-        connection.executemany('INSERT INTO deliveries VALUES (?, 42, 1, 2)', [(104,), (105,), (106,)])
+        connection.executemany(delivery_insert + '(?, 42, 1, 2)', [(104,), (105,), (106,)])
         depot = [*ship, 'Depot']
         assert len(subprocess.check_output(depot).splitlines()) == 100
-        connection.execute('INSERT INTO deliveries VALUES (107, 17, 1, 2)')
+        connection.execute(delivery_insert + '(107, 17, 1, 2)')
         overflow = subprocess.run(depot, capture_output=True)
         assert overflow.returncode == 1 and not overflow.stdout
         assert overflow.stderr == b'Could not read shipments (limit: 100 matches).\n'
 
         for statement in (
+            'UPDATE deliveries SET signature_required = NULL WHERE id = 4',
             "INSERT INTO invoices (number, paid) VALUES ('INV-001', 1)",
             'UPDATE invoices SET paid = -1 WHERE id = 17',
             'UPDATE invoices SET paid = 2 WHERE id = 17',
@@ -190,5 +205,6 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
             SELECT d.id, i.id, a.id FROM deliveries d
             JOIN invoices i ON i.id = d.invoice_id JOIN addresses a ON a.id = d.billing_id
             WHERE i.number = 'INV-PICKUP' AND i.paid = 0 AND a.label = 'Counter' AND d.shipping_id IS NULL
+              AND d.signature_required = 1 AND d.signature_received IS NULL
         ''').fetchall()
         assert summary == f'Pickup {delivery} for invoice {invoice}, billing address {billing}\n'

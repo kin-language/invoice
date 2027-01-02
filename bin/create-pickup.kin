@@ -14,13 +14,15 @@ enum InvoiceRelation
 #[Row] #[Record] final class Pickup
 {
     public Int $billing_id;
+    public Bool $signature_required;
 }
 
 #[Effects(Effect::SqliteWrite, Effect::Stdout, Effect::Stderr)]
 $result = Sqlite::transaction<String, String>('payments', fn ($tx) {
     $billing = $tx->insertGetId(Query::table('addresses')->insert(label: 'Counter'))?;
     $invoice = $tx->insertGetId(Query::table('invoices')->insert(number: 'INV-PICKUP', paid: 0))?;
-    $delivery = $tx->insertGetId(InvoiceRelation::Deliveries->create(parent: $invoice, row: new Pickup($billing)))?;
+    $delivery = $tx->insertGetId(InvoiceRelation::Deliveries->create(
+        parent: $invoice, row: new Pickup(billing_id: $billing, signature_required: true)))?;
     return Ok("Pickup {$delivery} for invoice {$invoice}, billing address {$billing}\n");
 }, maxChanges: 3);
 ($ok, $message) = match ($result) {

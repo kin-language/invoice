@@ -51,8 +51,33 @@ enum DeliveryRelation
     public ?Int $shippingId;
 }
 
+#[Row] #[Record] final class DeliverySignature
+{
+    public Int $id;
+    public Bool $signature_required;
+    public ?Bool $signature_received;
+}
+
 #[Effects(Effect::Args, Effect::SqliteLiveRead, Effect::SqliteReadScope, Effect::Stdout, Effect::Stderr)]
 $args = Args::all();
+if ($args == ['--signatures']) {
+    $result = Sqlite::liveAll<DeliverySignature>('payments', Query::table('deliveries')->orderBy('id'), maxRows: 100);
+    ?List<DeliverySignature> $rows = match ($result) { Ok($items) => $items, Err($failure) => null };
+    if ($rows == null) {
+        Stderr::write("Could not read signatures (limit: 100 deliveries).\n");
+        return ExitStatus::Failure;
+    }
+    if ($rows->isEmpty()) { echo "No deliveries.\n"; }
+    foreach ($rows as $row) {
+        $policy = match ($row->signature_required) { true => 'required', false => 'optional' };
+        $status = match ($row->signature_received) {
+            null => 'unrecorded',
+            Bool $received => match ($received) { true => 'received', false => 'not received' },
+        };
+        echo "Delivery {$row->id}: {$policy}, {$status}\n";
+    }
+    return ExitStatus::Success;
+}
 if ($args == ['--latest']) {
     $result = Sqlite::liveAll<LatestDelivery>('payments', Query::table('invoices')->orderBy('id')
         ->withScalar(
@@ -80,7 +105,7 @@ if (!$args->isEmpty()) {
     $mode = $args[0] ?? '';
     $label = $args[1] ?? '';
     if ($args->count() != 2 || ($mode != '--billed-not-shipped' && $mode != '--ship-to') || $label->isEmpty()) {
-        Stderr::write("Expected --latest, --ship-to LABEL, --billed-not-shipped LABEL or no arguments.\n");
+        Stderr::write("Expected --signatures, --latest, --ship-to LABEL, --billed-not-shipped LABEL or no arguments.\n");
         return ExitStatus::Usage;
     }
     if ($mode == '--ship-to') {

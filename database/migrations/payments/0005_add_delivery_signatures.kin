@@ -1,0 +1,6 @@
+use Kin\Database\Schema;
+
+return [
+    Schema::add('deliveries', Schema::boolean('signature_required', default: false)),
+    Schema::add('deliveries', Schema::boolean('signature_received', nullable: true)),
+];
