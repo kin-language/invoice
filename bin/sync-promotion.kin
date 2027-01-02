@@ -8,10 +8,19 @@ use Kin\Database\SqliteWriteFailure;
 use Kin\Database\TransactionFailure;
 use Kin\IO\Stderr;
 
+enum ProductError { case EmptySku; }
+
 #[Json] #[Record] final class ProductMinimum
 {
     #[MaxBytes(32)] public String $sku;
     #[Range(min: 1, max: 1000000)] public Int $minimum;
+
+    #[Validate]
+    private static function check(String $sku, Int $minimum): ?ProductError
+    {
+        if ($sku->isEmpty()) { return ProductError::EmptySku; }
+        return null;
+    }
 }
 
 #[Effects(Effect::Args, Effect::SqliteWrite, Effect::SqliteTransactionRead, Effect::Stdout, Effect::Stderr)]
@@ -20,10 +29,36 @@ $id = match (Json::decode<Int>($args[0] ?? '0')) { Ok($value) => $value, Err($fa
 $mode = $args[2] ?? '';
 $individual = $args->count() == 3 && ($mode == '--upsert-minimums' || $mode == '--replace-minimums');
 $input = $args[1] ?? '[]';
-List<ProductMinimum> $products = match ($individual) {
-    true => match (Json::decode<List<ProductMinimum>>($input)) { Ok($items) => $items, Err($failure) => [] },
-    false => [],
+(List<ProductMinimum>, List<JsonFailure>) $validation = match ($individual) {
+    true => match (Json::validateEach<ProductMinimum>($input)) {
+        Ok($items) => ($items, []),
+        Err($issues) => ([], $issues),
+    },
+    false => ([], []),
 };
+readonly ($products, $errors) = $validation;
+$onlyEmptySkus = !$errors->isEmpty();
+foreach ($errors as $error) {
+    ($emptySku, $issue) = match ($error) {
+        JsonFailure::Validation($path, $reason) => ($reason == 'ProductError::EmptySku', "{$reason} at {$path}\n"),
+        JsonFailure::MissingField($path) => (false, "Missing field at {$path}\n"),
+        JsonFailure::WrongType($path) => (false, match ($path->isEmpty()) {
+            true => "Expected a JSON array of product minimums.\n",
+            false => "Wrong type at {$path}\n",
+        }),
+        JsonFailure::NumberRange($path) => (false, "Number out of range at {$path}\n"),
+        JsonFailure::UnknownField($path) => (false, "Unknown product field.\n"),
+        JsonFailure::DuplicateKey($path) => (false, "Duplicate product field.\n"),
+        JsonFailure::ResourceLimit => (false, "Product JSON exceeds validation limits.\n"),
+        JsonFailure::Syntax($at) => (false, "Invalid product JSON.\n"),
+        JsonFailure::UnknownEnum($path) => (false, "Unknown enum at {$path}\n"),
+        JsonFailure::InvalidDecimal($path) => (false, "Invalid decimal at {$path}\n"),
+    };
+    Stderr::write($issue);
+    $onlyEmptySkus = $onlyEmptySkus && $emptySku;
+}
+// Preserve the existing invalid-key exit status without attempting a write.
+if ($onlyEmptySkus && $id > 0) { return ExitStatus::Failure; }
 List<String> $skus = match ($individual) {
     true => [],
     false => match (Json::decode<List<String>>($input)) { Ok($items) => $items, Err($failure) => [] },

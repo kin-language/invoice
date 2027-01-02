@@ -327,7 +327,17 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         assert subprocess.check_output(partial) == b'Attached: 1\nMatched: 1\nDetached: 0\n'
         assert subprocess.check_output(partial) == b'Attached: 0\nMatched: 2\nDetached: 0\n'
         assert connection.execute(snapshot).fetchall() == sorted(original + [(2, 'PAD', 2), (2, 'PEN', 7)])
+        mixed = json.dumps([{'sku': '', 'minimum': 2}, {'sku': 'PEN', 'minimum': 4},
+                            {'sku': '', 'minimum': False}, {'sku': 'PAD'}, {'sku': '', 'minimum': 3}])
+        for mode in ('--upsert-minimums', '--replace-minimums'):
+            failed = subprocess.run([*study, mixed, mode], capture_output=True)
+            assert failed.returncode == 2 and not failed.stdout
+            assert failed.stderr.splitlines()[:4] == [
+                b'ProductError::EmptySku at /0', b'Wrong type at /2/minimum',
+                b'Missing field at /3/minimum', b'ProductError::EmptySku at /4']
+            assert connection.execute(snapshot).fetchall() == sorted(original + [(2, 'PAD', 2), (2, 'PEN', 7)])
         for payload, status in [('[{"sku":"PEN","minimum":0}]', 2),
+                                ('[{"sku":"","minimum":1}]', 1),
                                 ('[{"sku":"PEN","minimum":1},{"sku":"PEN","minimum":4}]', 1)]:
             failed = subprocess.run([*study, payload, '--replace-minimums'], capture_output=True)
             assert failed.returncode == status and not failed.stdout

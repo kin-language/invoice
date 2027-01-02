@@ -511,6 +511,8 @@ Use the plural flags with 1 to 100 JSON records. Each SKU must be distinct and e
 
 `upsertPivots()` keeps omitted products such as `BOOK`. **`syncPivots()` replaces the whole list**, so the second command leaves only `pen` at eight units and `PEN` at three. Each SKU travels with its own `Assignment`. A repeat counts both as matches. If a later batch fails, the transaction rolls back earlier writes too.
 
+Both commands use `Json::validateEach<ProductMinimum>()` before writing. For example, `[{"sku":"","minimum":2},{"sku":"PAD"}]` reports `ProductError::EmptySku at /0` and `Missing field at /1/minimum` together. Only rows with valid fields run the empty-SKU check. If any row fails, the whole promotion stays unchanged.
+
 ## Toggle selected products with a membership check
 
 Pass the selected SKUs and the subset you saw attached to the promotion. Use `--expected-attached '[]'` explicitly if none were attached.
