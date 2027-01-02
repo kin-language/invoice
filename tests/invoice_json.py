@@ -53,3 +53,13 @@ check_labels([{'name': '', 'unitCents': False, 'details': ['Blue', ' \t']}], err
     'Json::NotBlankAscii at /items/0/details/1\n'
 ))
 check_labels([{'name': ' Pen ', 'unitCents': 245}, {'name': 'Book', 'unitCents': 0, 'details': ['\u00a0']}])
+
+limit = '🖊' * 255
+padded = '\t ' + limit + ' \n'
+check_labels([{'name': padded, 'unitCents': 245, 'details': ['Blue', padded]}])
+check_labels([{'name': ' ' + limit + 'X ', 'unitCents': False, 'details': ['Blue', limit + '\u00a0']}], error=(
+    'Json::MaxCodePoints at /items/0/name\n'
+    'Wrong type at /items/0/unitCents\n'
+    'Json::MaxCodePoints at /items/0/details/1\n'
+))
+check({'items': [{'name': padded, 'unitCents': 245}]}, error='Json::MaxCodePoints at /items/0/name')

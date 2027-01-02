@@ -428,7 +428,7 @@ Wrong type at /items/0/unitCents
 Json::NotBlankAscii at /items/0/details/1
 ```
 
-`#[NotBlankAscii]` rejects empty strings and strings containing only ASCII whitespace. It checks each detail separately. A nonbreaking space counts as content. Valid input exits silently with status 0.
+`#[TrimAscii]` removes leading and trailing ASCII whitespace from the name and each detail before `#[MaxCodePoints(255)]` and `#[NotBlankAscii]` run. A padded 255-character name passes, but a spaces-only detail fails. A nonbreaking space counts as content. Valid input exits silently with status 0. Regular invoice imports keep the padding and count it toward the name limit.
 
 ## Configure the output for a pipeline
 

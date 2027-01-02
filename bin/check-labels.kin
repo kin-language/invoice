@@ -5,9 +5,10 @@ use function App\Billing\invoiceDiagnostics;
 
 #[Json] #[Record] final class PriceLabel
 {
-    #[NotBlankAscii] #[MaxCodePoints(255)] public String $name;
+    #[TrimAscii] #[MaxCodePoints(255)] #[NotBlankAscii] public String $name;
     #[Range(min: 0, max: 999999999)] public Int $unitCents;
-    #[NotBlankAscii] #[DefaultValue([])] public List<String> $details;
+    #[TrimAscii] #[MaxCodePoints(255)] #[NotBlankAscii]
+    #[DefaultValue([])] public List<String> $details;
 }
 
 #[Json] #[Record] final class LabelBatch
