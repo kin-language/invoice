@@ -6,6 +6,7 @@ use Kin\Database\Sqlite;
 use Kin\Database\SqliteFailure;
 use Kin\Database\SqliteWriteFailure;
 use Kin\Database\TransactionFailure;
+use Kin\Http\JsonIssue;
 use Kin\IO\Stderr;
 
 enum ProductError { case EmptySku; }
@@ -39,20 +40,22 @@ $input = $args[1] ?? '[]';
 readonly ($products, $errors) = $validation;
 $onlyEmptySkus = !$errors->isEmpty();
 foreach ($errors as $error) {
+    $field = JsonIssue::fromJson($error, paths: ['', '/sku', '/minimum'], rows: true,
+        fields: ['ProductError::EmptySku' => 'sku'])->path ?? '';
     ($emptySku, $issue) = match ($error) {
-        JsonFailure::Validation($path, $reason) => ($reason == 'ProductError::EmptySku', "{$reason} at {$path}\n"),
-        JsonFailure::MissingField($path) => (false, "Missing field at {$path}\n"),
-        JsonFailure::WrongType($path) => (false, match ($path->isEmpty()) {
+        JsonFailure::Validation($path, $reason) => ($reason == 'ProductError::EmptySku', "{$reason} at {$field}\n"),
+        JsonFailure::MissingField($path) => (false, "Missing field at {$field}\n"),
+        JsonFailure::WrongType($path) => (false, match ($field->isEmpty()) {
             true => "Expected a JSON array of product minimums.\n",
-            false => "Wrong type at {$path}\n",
+            false => "Wrong type at {$field}\n",
         }),
-        JsonFailure::NumberRange($path) => (false, "Number out of range at {$path}\n"),
+        JsonFailure::NumberRange($path) => (false, "Number out of range at {$field}\n"),
         JsonFailure::UnknownField($path) => (false, "Unknown product field.\n"),
         JsonFailure::DuplicateKey($path) => (false, "Duplicate product field.\n"),
         JsonFailure::ResourceLimit => (false, "Product JSON exceeds validation limits.\n"),
         JsonFailure::Syntax($at) => (false, "Invalid product JSON.\n"),
-        JsonFailure::UnknownEnum($path) => (false, "Unknown enum at {$path}\n"),
-        JsonFailure::InvalidDecimal($path) => (false, "Invalid decimal at {$path}\n"),
+        JsonFailure::UnknownEnum($path) => (false, "Unknown enum at {$field}\n"),
+        JsonFailure::InvalidDecimal($path) => (false, "Invalid decimal at {$field}\n"),
     };
     Stderr::write($issue);
     $onlyEmptySkus = $onlyEmptySkus && $emptySku;

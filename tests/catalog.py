@@ -333,8 +333,8 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
             failed = subprocess.run([*study, mixed, mode], capture_output=True)
             assert failed.returncode == 2 and not failed.stdout
             assert failed.stderr.splitlines()[:4] == [
-                b'ProductError::EmptySku at /0', b'Wrong type at /2/minimum',
-                b'Missing field at /3/minimum', b'ProductError::EmptySku at /4']
+                b'ProductError::EmptySku at /0/sku', b'Wrong type at /2/minimum',
+                b'Missing field at /3/minimum', b'ProductError::EmptySku at /4/sku']
             assert connection.execute(snapshot).fetchall() == sorted(original + [(2, 'PAD', 2), (2, 'PEN', 7)])
         for payload, status in [('[{"sku":"PEN","minimum":0}]', 2),
                                 ('[{"sku":"","minimum":1}]', 1),
