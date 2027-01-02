@@ -1,0 +1,31 @@
+use Kin\Cli\ExitStatus;
+use Kin\Database\Query;
+use Kin\Database\Sqlite;
+use Kin\IO\Stderr;
+
+#[Row] #[Record] final class CustomerLine
+{
+    public String $number;
+    public String $customer;
+    public String $item;
+}
+
+#[Effects(Effect::SqliteRead, Effect::Stdout, Effect::Stderr)]
+?List<CustomerLine> $lines = match (Sqlite::all<CustomerLine>(
+    'billing',
+    Query::table('invoice_lines')
+        ->lookup('invoice_headers', 'invoice_lines.invoice_number', 'invoice_headers.number')
+        ->orderBy('invoice_lines.invoice_number')->orderBy('invoice_lines.name')
+        ->select(number: 'invoice_lines.invoice_number', customer: 'invoice_headers.customer', item: 'invoice_lines.name'),
+    maxRows: 1000,
+)) {
+    Ok($rows) => $rows,
+    Err($failure) => null,
+};
+if ($lines == null) {
+    Stderr::write("Could not read customer lines.\n");
+    return ExitStatus::Failure;
+}
+if ($lines->isEmpty()) { echo "No matching lines.\n"; }
+foreach ($lines as $line) { echo "{$line->number}: {$line->customer}: {$line->item}\n"; }
+return ExitStatus::Success;

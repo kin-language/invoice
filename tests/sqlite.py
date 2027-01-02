@@ -18,15 +18,16 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
     plan = subprocess.check_output([*migrate, 'plan', 'billing'])
     assert b'CREATE TABLE' in plan and b'CREATE INDEX' in plan
     pending = subprocess.check_output(status)
-    assert pending == b'pending 1 create_invoice_lines\n'
+    assert pending == b'pending 1 create_invoice_lines\npending 2 create_invoice_headers\n'
     applied = subprocess.check_output(apply)
-    assert applied == b'applied 1 create_invoice_lines\n'
+    assert applied == b'applied 1 create_invoice_lines\napplied 2 create_invoice_headers\n'
     assert subprocess.check_output(status) == applied
 
     db = Path(directory) / 'snapshot.db'
     grant = f'--allow-sqlite-read=billing={db}'
     with closing(sqlite3.connect(source)) as connection, closing(sqlite3.connect(db)) as snapshot:
         connection.executescript('''
+            INSERT INTO invoice_headers VALUES ('INV-001', 'Acorn'), ('inv-003', 'Elm');
             INSERT INTO invoice_lines VALUES
                 ('INV-001', 'Pen', 245, 2, 25),
                 ('INV-003', 'Folder', 450, 1, 50),
@@ -41,6 +42,8 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
     command = ['./build/import-sqlite']
     result = subprocess.run(command + [grant], capture_output=True, check=True)
     assert result.stdout == b'Recorded line discounts: 25 cents\nImported total: 585 cents\n' and not result.stderr
+    customers = ['./build/customer-lines', grant]
+    assert subprocess.check_output(customers) == b'INV-001: Acorn: Eraser\nINV-001: Acorn: Pen\n'
     report = ['./build/discount-report', grant]
     grouped = subprocess.run(report, capture_output=True, check=True)
     assert grouped.stdout == (
@@ -64,6 +67,8 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
     assert denied.returncode == 2 and not denied.stdout
     db.chmod(0o600)
     with closing(sqlite3.connect(db, isolation_level=None)) as connection:
+        connection.execute('DELETE FROM invoice_headers')
+        assert subprocess.check_output(customers) == b'No matching lines.\n'
         connection.execute("UPDATE invoice_lines SET discount_cents = 0 WHERE name = 'Pen'")
         zero = subprocess.run(command + [grant], capture_output=True, check=True)
         assert zero.stdout == b'Recorded line discounts: 0 cents\nImported total: 610 cents\n' and not zero.stderr

@@ -724,6 +724,7 @@ By default, `StringPage<Product>` supplies a `?String` position for the next pag
 
 ```sh
 kin build bin/import-sqlite.kin
+kin build bin/customer-lines.kin
 kin build bin/discount-report.kin
 python3 tests/sqlite.py
 ```
@@ -740,6 +741,19 @@ Imported total: 585 cents
 The scalar reports the recorded discounts. `LineItem` still applies each discount once when calculating the total. Zero is a valid sum. No matching lines give `null`, and a sum outside the signed 64-bit range gives `SqliteFailure::Overflow`. Both errors stop the import before it prints either amount.
 
 For your own snapshot with the same schema, run `./build/import-sqlite --allow-sqlite-read=billing=PATH`. Use a standalone SQLite backup in a trusted directory, never a live database. Kin reads it once at launch. Missing or invalid grants exit with status 2. No matching lines, a decoding error or more than 1,000 matching lines exit with status 1 without printing a partial total.
+
+### Match lines to customers without a foreign key
+
+Run `./build/customer-lines --allow-sqlite-read=billing=PATH` on the snapshot. Imported lines can arrive before their [invoice headers](database/migrations/billing/0002_create_invoice_headers.kin), so `invoice_lines.invoice_number` has an index but no foreign key. The [report](bin/customer-lines.kin) uses `lookup` to match that column to the `invoice_headers.number` primary key.
+
+The fixture has two matching lines for `INV-001`, no header for `INV-002` and only a lowercase `inv-003` header for `INV-003`. Only exact matches appear:
+
+```text
+INV-001: Acorn: Eraser
+INV-001: Acorn: Pen
+```
+
+Each matching line counts toward the 1,000-row limit. The importer and discount report still include lines without headers. Run `kin permissions bin/customer-lines.kin` to inspect the `lookup` and its columns.
 
 ### Compare discounts across invoices
 

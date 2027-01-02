@@ -1,0 +1,8 @@
+use Kin\Database\Schema;
+
+return [
+    Schema::create('invoice_headers', [
+        Schema::stringId('number', maxBytes: 32),
+        Schema::text('customer'),
+    ]),
+];
