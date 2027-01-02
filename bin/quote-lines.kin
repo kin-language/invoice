@@ -1,0 +1,40 @@
+use Kin\Cli\ExitStatus;
+use Kin\Database\Cursor;
+use Kin\Database\Query;
+use Kin\Database\Sqlite;
+use Kin\IO\Stderr;
+
+#[Row] #[Record] final class PricedLine
+{
+    public Int $lineId;
+    public String $sku;
+    public Int $quantity;
+    public Int $unitCents;
+}
+
+#[Effects(Effect::SqliteLiveRead, Effect::Stdout, Effect::Stderr)]
+?Cursor<Int> $after = null;
+while (true) {
+    $result = Sqlite::livePage<PricedLine>('catalog', Query::table('quote_lines')
+        ->join('products', 'quote_lines.sku', 'products.sku')
+        ->where('quote_lines.quote_number', 'Q-001')
+        ->distinct()->orderByDesc('products.unit_cents')->orderBy('quote_lines.id')
+        ->select(lineId: 'quote_lines.id', sku: 'products.sku', quantity: 'quote_lines.quantity', unitCents: 'products.unit_cents'),
+        size: 2, after: $after);
+    ($items, $next, $failed) = match ($result) {
+        Ok($page) => ($page->items, $page->next, false),
+        Err($failure) => ([], null, true),
+    };
+    if ($failed) {
+        Stderr::write("Could not read quote lines.\n");
+        return ExitStatus::Failure;
+    }
+    if ($items->isEmpty()) { echo "No lines for Q-001.\n"; }
+    foreach ($items as $line) {
+        echo "#{$line->lineId} {$line->sku}: {$line->quantity} × {$line->unitCents} cents\n";
+    }
+    if ($next == null) { break; }
+    $after = $next;
+    echo "\n";
+}
+return ExitStatus::Success;

@@ -483,6 +483,7 @@ To build just this command, run `kin build bin/import-file.kin`. Replace `build/
 kin build bin/catalog-quote.kin
 kin build bin/quote-skus.kin
 kin build bin/quote-prices.kin
+kin build bin/quote-lines.kin
 kin build bin/quote-review.kin
 kin build bin/quote-coverage.kin
 kin build bin/catalog.kin
@@ -517,6 +518,12 @@ The fixture applies the [catalog migration](database/migrations/catalog/0001_cre
 [quote-prices](bin/quote-prices.kin) joins quote lines to products and prints two distinct products per page, with a blank line between pages. Pass up to 255 quote numbers. The next page uses the last visible `products.sku` as its cursor, leaving one SQL binding for that SKU.
 
 The query selects only the SKU and current unit price. A product can have different quantities on different lines, so including quantity would make the SKU ambiguous as a cursor. Repeated lines for `PEN` occupy one slot even at a page boundary. Each live page reads the latest committed prices.
+
+### Page through quote lines by unit price
+
+Run `./build/quote-lines --allow-sqlite-live-read=catalog=PATH` to see every line on `Q-001`, highest unit price first. Each line ID identifies one SKU and therefore one required product price. The [report](bin/quote-lines.kin) uses a `Cursor<Int>` with `products.unit_cents` descending and `quote_lines.id` ascending.
+
+In the fixture, one 250-cent `PEN` line ends the first page and another starts the second. The line ID breaks the tie, so both appear once. Repricing a product between live reads can move its lines across the cursor.
 
 ### Review large quantities or high unit prices
 

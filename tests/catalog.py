@@ -25,6 +25,7 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
     quote = ['./build/catalog-quote', f'--allow-sqlite-live-read=catalog={db}']
     skus = ['./build/quote-skus', quote[1], '--']
     quoted_prices = ['./build/quote-prices', quote[1], '--']
+    lines_by_price = ['./build/quote-lines', quote[1]]
     review = ['./build/quote-review', quote[1]]
     catalog = ['./build/catalog', f'--allow-sqlite-live-read=catalog={db}']
     usage = ['./build/catalog-usage', catalog[1], '--allow-sqlite-read-scope=catalog']
@@ -62,6 +63,7 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
 
         empty = subprocess.run(quote, capture_output=True)
         assert empty.returncode == 1 and not empty.stdout and empty.stderr == b'No lines for Q-001.\n'
+        assert subprocess.check_output(lines_by_price, timeout=10) == b'No lines for Q-001.\n'
         connection.executemany(line, [('Q-002', 'BOOK', 1), ('Q-002', 'PEN', 3)])
         assert subprocess.check_output(review) == b'No lines to review.\n'
         connection.executemany(line, [('Q-001', 'PEN', 2), ('Q-001', 'PEN', 3),
@@ -86,6 +88,13 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         # The repeated PEN ends page one. Its duplicate must not hide the next distinct SKU.
         assert subprocess.check_output([*quoted_prices, 'Q-001', 'Q-002'], text=True, timeout=10) == (
             f'BOOK: 1299 cents\nPEN: 250 cents\n\n{boundary}: 1 cents\npen: 10 cents\n')
+
+        # The two PEN lines tie across pages. The cheaper pen has an earlier ID than the second PEN.
+        first, book, cheap, second = (row[0] for row in connection.execute(
+            "SELECT id FROM quote_lines WHERE quote_number = 'Q-001' ORDER BY id"))
+        assert subprocess.check_output(lines_by_price, text=True, timeout=10) == (
+            f'#{book} BOOK: 1 × 1299 cents\n#{first} PEN: 2 × 250 cents\n\n'
+            f'#{second} PEN: 1 × 250 cents\n#{cheap} pen: 3 × 10 cents\n')
 
         # BOOK meets two promotions. Its low minimum cannot qualify either PEN line.
         connection.execute("INSERT INTO promotions VALUES (1, 'BULK'), (2, 'READ')")
