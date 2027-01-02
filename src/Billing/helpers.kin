@@ -8,20 +8,9 @@ use Kin\Http\Request;
 use Kin\Http\Route;
 use Kin\Http\Router;
 use Kin\Http\Url;
-use Kin\Time\Date;
 use Kin\Time\Duration;
 use Kin\Time\Instant;
 use Kin\Time\TimeFailure;
-use Kin\Time\TimeOfDay;
-
-#[Pure]
-function paymentDeadline(String $issued, String $cutoff): Result<String, TimeFailure>
-{
-    $start = Date::parse($issued)?;
-    $due = $start->plusMonthsClamped(1)?;
-    $time = TimeOfDay::parse($cutoff)?;
-    return Ok($due->toIso() . ' at ' . $time->toIso());
-}
 
 #[Pure]
 function paymentLink(String $invoice, ?Query $details = null): Result<Url, LinkFailure>

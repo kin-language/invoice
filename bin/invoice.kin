@@ -17,9 +17,10 @@ use App\Billing\SplitRequest;
 use Kin\Binary\BinaryFailure;
 use Kin\Http\Query;
 use Kin\Http\QueryField;
+use Kin\Time\Date;
 use Kin\Time\Instant;
+use Kin\Time\TimeOfDay;
 use function App\Billing\appendIfPresent;
-use function App\Billing\paymentDeadline;
 use function App\Billing\paymentLabel;
 use function App\Billing\paymentLink;
 use function App\Billing\paymentLinkExpiry;
@@ -31,6 +32,13 @@ use function App\Billing\renderInvoice;
 use function App\Billing\row;
 use function App\Billing\splitInvoice;
 use function App\Billing\statusFields;
+
+#[Json] #[Record] final class PaymentSchedule
+{
+    public Date $issued_on;
+    public TimeOfDay $cutoff;
+    public Instant $sent_at;
+}
 
 #[Provide(PaymentReviewRule::class, [PendingPayment::class, AmbiguousReference::class], tag: 'review')]
 #[Provide(CachePolicy::class, NoStore::class, when: PaymentPreview::class)]
@@ -54,19 +62,29 @@ echo row('Full-price lines', $fullPrice);
 echo "Invoice discount \"WELCOME\": -{$sale->discountCents} cents\n";
 $due = $sale->total();
 echo row('Total due', $due);
-$issued = '2024-01-31';
-echo match (paymentDeadline(issued: $issued, cutoff: '17:00:00')) {
-    Ok($deadline) => "Issued {$issued}, payable by {$deadline}\n",
-    Err($failure) => "Invalid payment deadline.\n",
-};
 $sent = '2024-02-29T00:45:00.125+01:00';
-echo match (Instant::parse($sent)) {
-    Ok($start) => match (paymentLinkExpiry($start)) {
+?PaymentSchedule $schedule = match (Json::decode<PaymentSchedule>(
+    '{"issued_on":"2024-01-31","cutoff":"17:00:00.000","sent_at":"' . $sent . '"}')) {
+    Ok($value) => $value,
+    Err($failure) => null,
+};
+if ($schedule == null) {
+    echo "Invalid payment schedule.\n";
+} else {
+    echo match ($schedule->issued_on->plusMonthsClamped(1)) {
+        Ok($deadline) => 'Issued ' . $schedule->issued_on->toIso() . ', payable by ' . $deadline->toIso()
+            . ' at ' . $schedule->cutoff->toIso() . "\n",
+        Err($failure) => "Invalid payment deadline.\n",
+    };
+    echo match (paymentLinkExpiry($schedule->sent_at)) {
         Ok($expiry) => "Payment link sent {$sent}, expires " . $expiry->toIso() . "\n",
         Err($failure) => "Invalid payment link expiry.\n",
-    },
-    Err($failure) => "Invalid payment link timestamp.\n",
-};
+    };
+    echo match (Json::encode($schedule)) {
+        Ok($json) => "Payment schedule: {$json}\n",
+        Err($failure) => "Could not encode payment schedule.\n",
+    };
+}
 $details = Query::fromFields([
     new QueryField('cents', "{$due}"),
     new QueryField('sent', $sent),
@@ -199,10 +217,7 @@ $export = '['
     . '{"settled_on":"2024-03-01","amount_cents":966,"method":"card"},'
     . '{"settled_on":"2024-02-29","amount_cents":966,"method":"transfer"}]';
 echo match (Json::decode<List<Settlement>>($export)) {
-    Ok($paymentsByDate) => match (Settlement::weeklyReport($paymentsByDate)) {
-        Ok($weekly) => $weekly,
-        Err($failure) => "Invalid settlement date.\n",
-    },
+    Ok($paymentsByDate) => Settlement::weeklyReport($paymentsByDate),
     Err($failure) => "Invalid settlement export.\n",
 };
 

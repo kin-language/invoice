@@ -1,24 +1,22 @@
 namespace App\Billing;
 
 use Kin\Time\Date;
-use Kin\Time\TimeFailure;
 
 #[Json]
 #[AllowExtraFields]
 #[Record]
 final class Settlement
 {
-    #[JsonName('settled_on')] public String $settledOn;
+    #[JsonName('settled_on')] public Date $settledOn;
     #[Range(min: 0, max: 999999999)]
     #[JsonName('amount_cents')] public Int $amountCents;
     #[MaxBytes(1048576)] #[DefaultValue(null)] public ?JsonSubtree $receipt;
 
-    public static function weeklyReport(List<Settlement> $payments): Result<String, TimeFailure>
+    public static function weeklyReport(List<Settlement> $payments): String
     {
         MutableMap<String, Int> $weeks = [];
-        foreach ($payments->sortBy(fn ($payment) => $payment->settledOn) as $entry) {
-            $date = Date::parse($entry->settledOn)?;
-            $monday = $date->startOfWeek()->toIso();
+        foreach ($payments->sortBy(fn ($payment) => $payment->settledOn->toIso()) as $entry) {
+            $monday = $entry->settledOn->startOfWeek()->toIso();
             $weeks[$monday] = ($weeks[$monday] ?? 0) + $entry->amountCents;
         }
         $report = '';
@@ -26,7 +24,7 @@ final class Settlement
             $report = $report . row("Week of {$week}", $cents);
         }
         if (!$payments->any(fn ($payment) => $payment->receipt != null)) {
-            return Ok($report . "Receipts: none\n");
+            return $report . "Receipts: none\n";
         }
         $report = $report . match ($payments->every(fn ($payment) => $payment->receipt != null)) {
             true => "Receipts: complete\n",
@@ -36,11 +34,11 @@ final class Settlement
             $receipt = $payment->receipt;
             if ($receipt != null) {
                 $report = $report . match (Json::encode($receipt)) {
-                    Ok($json) => "Receipt for {$payment->settledOn}: {$json}\n",
+                    Ok($json) => 'Receipt for ' . $payment->settledOn->toIso() . ": {$json}\n",
                     Err($failure) => "Invalid receipt.\n",
                 };
             }
         }
-        return Ok($report);
+        return $report;
     }
 }

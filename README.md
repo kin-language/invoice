@@ -1113,9 +1113,13 @@ Use a trusted directory. The two grants are not interchangeable. Success is sile
 
 The [billing code](src/Billing) lives in the `App\Billing` namespace. Kin reads the local PSR-4 mapping in `composer.json` directly.
 
-The [payment deadline](src/Billing/helpers.kin) falls one calendar month after issue. `Date::plusMonthsClamped()` uses the last day of a shorter month, so the January 31, 2024 invoice is due February 29 at 17:00:00. `TimeOfDay` holds the cutoff without consulting a clock or assuming a timezone.
+The [payment schedule](bin/invoice.kin) decodes `issued_on` as a `Date`, `cutoff` as a `TimeOfDay` and `sent_at` as an `Instant`. `plusMonthsClamped(1)` makes the January 31 invoice due February 29. Encoding the schedule drops the cutoff’s `.000` fraction and converts only the send time to UTC:
 
-The payment link lasts 30 minutes. `Instant::parse()` reads the explicit `+01:00` offset, so the send time is 23:45:00.125 UTC on February 28. Adding a `Duration` of 1,800 seconds gives 00:15:00.125 UTC on February 29. Expiring the link leaves the invoice deadline unchanged.
+```json
+{"issued_on":"2024-01-31","cutoff":"17:00:00","sent_at":"2024-02-28T23:45:00.125Z"}
+```
+
+The payment link lasts 30 minutes. The input `2024-02-29T00:45:00.125+01:00` falls on February 28 in UTC. Adding a `Duration` of 1,800 seconds gives 00:15:00.125 UTC on February 29. Expiring the link leaves the invoice deadline unchanged.
 
 The offline preview and `check-payment-link` share the named route `invoices.show` (`/invoices/{id}`). `Router::url()` fills the `id` segment and uses the fixed `https://pay.example` origin. Only the preview adds a query. `Query::fromFields()` takes the calculated cents and original send time, encoding the `+` in `+01:00` as `%2B`. The preview reads the fields back with `$request->query()` and shows 400 if they differ from the originals. These fields are editable previews. A payment service should look up the amount and expiry from its own records.
 
@@ -1143,6 +1147,6 @@ The processor owns the optional `receipt` object or array. `JsonSubtree` preserv
 
 The report checks `any()` before `every()` so an empty export shows `Receipts: none`. One of the four sample payments has a receipt, so coverage is `partial`. Coverage is `complete` when every payment in a nonempty export has a receipt.
 
-The report sorts the ISO dates and groups them by Monday with `startOfWeek()`. February 29, March 1 and Sunday March 3 contribute 2,897 cents to the week of February 26. Monday March 4 starts a new week with 965 cents. Together they account for all 3,862 cents.
+The JSON decoder validates `settled_on` as a `Date` before the report runs. The report sorts by ISO date and groups by Monday with `startOfWeek()`. February 29, March 1 and Sunday March 3 contribute 2,897 cents to the week of February 26. Monday March 4 starts a new week with 965 cents. Together they account for all 3,862 cents.
 
 `Regex->split()` reads stored statuses separated by commas or semicolons. In `unpaid,;SETTLED;settled`, the second field is missing and the third fails the case-sensitive status check.
