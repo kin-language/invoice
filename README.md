@@ -157,7 +157,9 @@ invoice_write --json '{"items":[{"name":"Pen","unitCents":245,"quantity":2}],"di
 
 Both POST routes read invoice fields only from the body with `$request->validateJson<Invoice>()`. Query parameters cannot supply or override them. Send `Content-Type: application/json` with an optional UTF-8 charset. After CSRF validation, missing or unsupported media types, including forms and `+json` types, return 415 for a nonempty body. Bodies over 1 MiB return 413.
 
-Invalid invoices return 400 with a JSON array of issues. For example, `{"items":[{"name":"Pen","unitCents":false},{"name":"Book"}]}` gives `["type:/items/0/unitCents","missing:/items/1/unitCents"]`. The response omits submitted values and hides unknown and duplicate key names. More than 16 issues return `["limit"]`.
+Invalid invoices return 400 with a JSON array of issues. For example, `{"items":[{"name":"Pen","unitCents":false},{"name":"Book"}]}` gives `["type:/items/0/unitCents","missing:/items/1/unitCents"]`. More than 16 issues return `["limit"]`.
+
+`JsonIssue::fromInputRows` allows row numbers and known line item fields only under `/items`. `JsonIssue::fromInput` allows exact paths for the list itself, the invoice discount and shipping. Neither exposes submitted values or unknown or duplicate key names.
 
 Kin’s `dispatchSessionWith<SplitDefaults, SplitDefaults>` passes the listener’s read-only fallback to the route handler alongside the browser’s session. `state: new SplitDefaults(4)` creates the fallback once at startup. Saving a different count changes only that browser’s session. Deleting the session restores the shared fallback.
 

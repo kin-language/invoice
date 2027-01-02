@@ -13,6 +13,7 @@ use Kin\Http\Fields;
 use Kin\Http\FormFeedback;
 use Kin\Http\HttpFailure;
 use Kin\Http\InputFailure;
+use Kin\Http\JsonIssue;
 use Kin\Http\LocalUrl;
 use Kin\Http\Method;
 use Kin\Http\Query;
@@ -190,24 +191,31 @@ function splitCalculator(Request $request, Query $query, Int $defaultPayers): Re
 #[Pure]
 function invoiceErrors(List<InputFailure> $errors): Result<Response, HttpFailure>
 {
-    $issues = $errors->map(fn ($error) => match ($error) {
-        InputFailure::InvalidJson($cause) => match ($cause) {
-            JsonFailure::WrongType($path) => "type:{$path}",
-            JsonFailure::MissingField($path) => "missing:{$path}",
-            JsonFailure::NumberRange($path) => "range:{$path}",
-            JsonFailure::Validation($path, $reason) => "{$reason}:{$path}",
-            JsonFailure::InvalidDecimal($path) => "decimal:{$path}",
-            JsonFailure::UnknownEnum($path) => "enum:{$path}",
-            JsonFailure::DuplicateKey($path) => 'duplicate',
-            JsonFailure::UnknownField($path) => 'unknown',
-            JsonFailure::Syntax($at) => 'syntax',
-            JsonFailure::ResourceLimit => 'limit',
-        },
-        InputFailure::UnsupportedMediaType => 'media',
-        InputFailure::InvalidUtf8 => 'utf8',
-        InputFailure::MissingBody => 'missing',
-        InputFailure::TooLarge => 'large',
-        InputFailure::InvalidForm($cause) => 'form',
+    $issues = $errors->map(fn ($error) {
+        $row = JsonIssue::fromInputRows($error, at: '/items', paths: ['', '/name', '/unitCents', '/quantity', '/discountCents']);
+        $path = $row->path ?? (JsonIssue::fromInput($error, paths: [
+            '/items', '/discountCents', '/shipping', '/shipping/name', '/shipping/unitCents',
+            '/shipping/quantity', '/shipping/discountCents',
+        ])->path ?? '');
+        return match ($error) {
+            InputFailure::InvalidJson($cause) => match ($cause) {
+                JsonFailure::WrongType($raw) => "type:{$path}",
+                JsonFailure::MissingField($raw) => "missing:{$path}",
+                JsonFailure::NumberRange($raw) => "range:{$path}",
+                JsonFailure::Validation($raw, $reason) => "{$reason}:{$path}",
+                JsonFailure::InvalidDecimal($raw) => "decimal:{$path}",
+                JsonFailure::UnknownEnum($raw) => "enum:{$path}",
+                JsonFailure::DuplicateKey($raw) => 'duplicate',
+                JsonFailure::UnknownField($raw) => 'unknown',
+                JsonFailure::Syntax($at) => 'syntax',
+                JsonFailure::ResourceLimit => 'limit',
+            },
+            InputFailure::UnsupportedMediaType => 'media',
+            InputFailure::InvalidUtf8 => 'utf8',
+            InputFailure::MissingBody => 'missing',
+            InputFailure::TooLarge => 'large',
+            InputFailure::InvalidForm($cause) => 'form',
+        };
     });
     if (($issues->first() ?? '') == 'media') { return Response::empty(415); }
     return Response::json($issues, 400);
