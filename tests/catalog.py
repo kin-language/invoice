@@ -27,6 +27,7 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
     quoted_prices = ['./build/quote-prices', quote[1], '--']
     lines_by_price = ['./build/quote-lines', quote[1]]
     review = ['./build/quote-review', quote[1]]
+    minimums = ['./build/promotion-minimums', quote[1]]
     catalog = ['./build/catalog', f'--allow-sqlite-live-read=catalog={db}']
     usage = ['./build/catalog-usage', catalog[1], '--allow-sqlite-read-scope=catalog']
     quote_coverage = ['./build/quote-coverage', *usage[1:]]
@@ -100,10 +101,15 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         connection.execute("INSERT INTO promotions VALUES (1, 'BULK'), (2, 'READ')")
         connection.execute("""INSERT INTO promotion_products (promotion_id, sku, minimum_quantity)
                               VALUES (1, 'PEN', 3), (1, 'BOOK', 1), (2, 'BOOK', 1), (2, 'pen', 0)""")
+        assert subprocess.check_output(minimums, text=True, timeout=10) == (
+            f'pen: minimum 0\nBOOK: minimum 1\n\nPEN: not enrolled\n{boundary}: not enrolled\n')
         assert subprocess.check_output(quote_coverage) == b'Q-001: eligible=1, ineligible=3\n'
         connection.execute("UPDATE promotion_products SET minimum_quantity = 2 WHERE sku = 'PEN'")
         assert subprocess.check_output(quote_coverage) == b'Q-001: eligible=2, ineligible=2\n'
         connection.execute('DELETE FROM promotion_products')
+        # A cursor with a null minimum must resume after PEN, not restart the report.
+        assert subprocess.check_output(minimums, text=True, timeout=10) == (
+            f'BOOK: not enrolled\nPEN: not enrolled\n\n{boundary}: not enrolled\npen: not enrolled\n')
         connection.execute('DELETE FROM promotions')
 
         # Split a price tie across pages. The max-length SKU anchors a forward page.

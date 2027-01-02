@@ -486,6 +486,7 @@ kin build bin/quote-prices.kin
 kin build bin/quote-lines.kin
 kin build bin/quote-review.kin
 kin build bin/quote-coverage.kin
+kin build bin/promotion-minimums.kin
 kin build bin/catalog.kin
 kin build bin/catalog-usage.kin
 kin build bin/catalog-audit.kin
@@ -540,6 +541,12 @@ Run `./build/quote-review --allow-sqlite-live-read=catalog=PATH` to list up to 1
 `whereExists` requires one promotion entry to match the line’s SKU and have a positive minimum no greater than that line’s quantity. `whereNotExists` counts the remaining lines. The [SKU index](database/migrations/catalog/0004_create_promotions.kin) supports the equality check.
 
 In the fixture, `BOOK` qualifies twice but counts once. Its one-unit minimum cannot qualify `PEN`. Lowering the `PEN` minimum from three to two qualifies the two-pen line alone, changing the report from `eligible=1, ineligible=3` to `eligible=2, ineligible=2`.
+
+### Check missing and zero promotion minimums
+
+Run `./build/promotion-minimums --allow-sqlite-live-read=catalog=PATH` to audit promotion `2`. The [report](bin/promotion-minimums.kin) shows stored minimums in ascending order, then products without a matching membership (`nulls: Nulls::Last`). In the fixture, `pen` has a stored minimum of zero, which fails the eligibility check. `PEN` belongs only to promotion `1`, so it prints `not enrolled`.
+
+The required SKU breaks ties on each two-product page. A null `StringIdCursor` starts the report. A `StringIdCursor<?Int>` containing a null minimum and a SKU continues through the unenrolled products after that SKU.
 
 ## Manage one product in a promotion
 

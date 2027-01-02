@@ -1,0 +1,43 @@
+use Kin\Cli\ExitStatus;
+use Kin\Database\Nulls;
+use Kin\Database\Query;
+use Kin\Database\Sqlite;
+use Kin\Database\StringIdCursor;
+use Kin\IO\Stderr;
+
+#[Row] #[Record] final class ProductMinimum
+{
+    public String $sku;
+    public ?Int $minimum;
+}
+
+#[Effects(Effect::SqliteLiveRead, Effect::Stdout, Effect::Stderr)]
+?StringIdCursor<?Int> $after = null;
+while (true) {
+    $result = Sqlite::livePage<ProductMinimum>('catalog', Query::table('products')
+        ->leftJoin('promotion_products', 'products.sku', 'promotion_products.sku')
+        ->onValue('promotion_products.promotion_id', 2)
+        ->distinct()->orderBy('promotion_products.minimum_quantity', nulls: Nulls::Last)
+        ->orderBy('products.sku')
+        ->select(sku: 'products.sku', minimum: 'promotion_products.minimum_quantity'),
+        size: 2, after: $after);
+    ($items, $next, $failed) = match ($result) {
+        Ok($page) => ($page->items, $page->next, false),
+        Err($failure) => ([], null, true),
+    };
+    if ($failed) {
+        Stderr::write("Could not read promotion minimums.\n");
+        return ExitStatus::Failure;
+    }
+    if ($items->isEmpty()) { echo "No products.\n"; }
+    foreach ($items as $item) {
+        echo match ($item->minimum) {
+            null => "{$item->sku}: not enrolled\n",
+            Int $minimum => "{$item->sku}: minimum {$minimum}\n",
+        };
+    }
+    if ($next == null) { break; }
+    $after = $next;
+    echo "\n";
+}
+return ExitStatus::Success;
