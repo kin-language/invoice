@@ -915,6 +915,7 @@ The [sixth migration](database/migrations/payments/0006_add_payment_time.kin) ad
 
 ```sh
 kin build bin/record-payment.kin
+kin build bin/record-payout.kin
 kin build bin/create-pickup.kin
 kin build bin/outstanding.kin
 kin build bin/invoice-pages.kin
@@ -932,6 +933,19 @@ The fixture grants `--allow-sqlite-write=payments=PATH` and `--allow-sqlite-tran
 The fixture first assigns `PAY-001` to another invoice. The insert fails, and the closure deliberately handles that error by returning `Ok(0)`. Kin still reports the constraint failure to the caller and rolls back the paid flag. Next, an existing receipt for `INV-001` makes the new receipt exceed `maxRows: 1`. Kin returns `TransactionFailure::Read` and rolls back both writes.
 
 With the conflicts removed, both writes commit and the command prints `Receipts recorded: 1`. A repeat attempt finds no outstanding invoice and aborts before inserting another receipt. The fixture checks both tables and removes the temporary database. No payment service is involved.
+
+## Record a processor payout in exact cents
+
+On a migrated demo database with a paid `INV-001`, pass the processor’s gross amount and fee as quoted decimal strings in major currency units:
+
+```sh
+./build/record-payout --allow-sqlite-write=payments=PATH --allow-sqlite-transaction-read=payments \
+  -- INV-001 '{"gross":"19.9","fee":"0.310"}'
+```
+
+The [payout command](bin/record-payout.kin) reads both amounts back in the same transaction, verifies them and prints `Gross: 19.90, fee: 0.31, net: 19.59` after commit. It records one payout per paid invoice. The gross must be positive and the fee must be between zero and the gross.
+
+The [eighth migration](database/migrations/payments/0008_create_payouts.kin) uses `Schema::decimal` with precision 12 and scale 2. SQLite stores 1,990 and 31 integer cents. Kin adds or removes trailing zeros exactly, rejects fractional cents such as `19.905`, and refuses values above `9999999999.99`. The invoice calculator still works in integer cents.
 
 ## Check billing and shipping destinations together
 

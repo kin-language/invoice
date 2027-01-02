@@ -1,0 +1,61 @@
+use App\Billing\PaymentInvoice;
+use Kin\Cli\Args;
+use Kin\Cli\ExitStatus;
+use Kin\Database\Query;
+use Kin\Database\Sqlite;
+use Kin\Database\SqliteWriteFailure;
+use Kin\Database\TransactionFailure;
+use Kin\IO\Stderr;
+
+#[Json] #[Row] #[Record] final class Payout
+{
+    public Decimal $gross;
+    public Decimal $fee;
+}
+
+#[Effects(Effect::Args, Effect::SqliteWrite, Effect::SqliteTransactionRead, Effect::Stdout, Effect::Stderr)]
+$args = Args::all();
+$number = $args[0] ?? '';
+?Payout $input = match (Json::decode<Payout>($args[1] ?? '')) { Ok($p) => $p, Err($e) => null };
+if ($args->count() != 2 || $number->isEmpty() || $input == null) {
+    Stderr::write("Expected INVOICE and JSON with decimal strings for gross and fee.\n");
+    return ExitStatus::Usage;
+}
+if ($input->gross <= 0d || $input->fee < 0d || $input->fee > $input->gross) {
+    Stderr::write("Gross must be positive and fee must be between zero and gross.\n");
+    return ExitStatus::Usage;
+}
+$result = Sqlite::transaction<Payout, String>('payments', fn ($tx) {
+    $row = $tx->one<PaymentInvoice>(Query::table('invoices')->where('number', $number))?;
+    ?PaymentInvoice $invoice = match ($row) { Some($item) => $item, None => null };
+    if ($invoice == null || !$invoice->isPaid()) {
+        return Err(TransactionFailure::Aborted('Expected a paid invoice.'));
+    }
+    $count = $tx->execute(Query::table('payouts')->insert(
+        invoice_id: $invoice->id, gross: $input->gross, fee: $input->fee))?;
+    $saved = $tx->one<Payout>(Query::table('payouts')->where('invoice_id', $invoice->id))?;
+    ?Payout $payout = match ($saved) { Some($item) => $item, None => null };
+    if ($count != 1 || $payout == null || $payout->gross != $input->gross || $payout->fee != $input->fee) {
+        return Err(TransactionFailure::Aborted('Could not verify payout.'));
+    }
+    return Ok($payout);
+}, maxChanges: 1);
+($ok, $message) = match ($result) {
+    Ok($p) => (true, 'Gross: ' . $p->gross->toString() . ', fee: ' . $p->fee->toString()
+        . ', net: ' . ($p->gross - $p->fee)->toString()),
+    Err(TransactionFailure::Aborted($reason)) => (false, $reason),
+    Err(TransactionFailure::Database($error)) => (false, match ($error) {
+        SqliteWriteFailure::Constraint => 'Duplicate payout or amount outside exact decimal(12,2).',
+        SqliteWriteFailure::CommitUnknown => 'Check the stored payout before retrying.',
+        SqliteWriteFailure::Busy => 'Payments database busy.',
+        SqliteWriteFailure::TooManyChanges => 'Payout change limit exceeded.',
+        SqliteWriteFailure::TooLarge => 'Payout data too large.',
+        SqliteWriteFailure::Query => 'Invalid payout query.',
+        SqliteWriteFailure::Io => 'Payout storage unavailable.',
+    }),
+    Err(TransactionFailure::Read($error)) => (false, 'Could not read payout data.'),
+    Err(TransactionFailure::TooManyStatements) => (false, 'Too many payout statements.'),
+};
+if (!$ok) { Stderr::write("{$message}\n"); return ExitStatus::Failure; }
+echo "{$message}\n";
+return ExitStatus::Success;

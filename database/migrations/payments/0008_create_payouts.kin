@@ -1,0 +1,10 @@
+use Kin\Database\Schema;
+
+return [
+    Schema::create('payouts', [
+        Schema::foreignId('invoice_id', 'invoices', 'id'),
+        Schema::decimal('gross', precision: 12, scale: 2),
+        Schema::decimal('fee', precision: 12, scale: 2),
+    ]),
+    Schema::unique('payouts', 'payout_by_invoice', ['invoice_id']),
+];

@@ -26,6 +26,7 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
     writer = f'--allow-sqlite-write=payments={db}'
     reader = '--allow-sqlite-transaction-read=payments'
     command = ['./build/record-payment', writer, reader]
+    payout = ['./build/record-payout', writer, reader, '--']
     timed = [*command, '--', '--paid-at', '2024-03-01T00:15:00.123456+01:00']
     live = f'--allow-sqlite-live-read=payments={db}'
     scope = '--allow-sqlite-read-scope=payments'
@@ -154,6 +155,9 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         denied = subprocess.run([command[0], *grants], capture_output=True)
         assert denied.returncode == 2 and not denied.stdout
 
+    amounts = '{"gross":"19.9","fee":"0.310"}'
+    unpaid = subprocess.run([*payout, 'INV-001', amounts], capture_output=True)
+    assert unpaid.returncode == 1 and not unpaid.stdout and unpaid.stderr == b'Expected a paid invoice.\n'
     success = subprocess.run(timed, capture_output=True, check=True)
     assert success.stdout == b'Receipts recorded: 1\n' and not success.stderr
     print(success.stdout.decode(), end='')
@@ -171,6 +175,21 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
             (17, 'INV-001', 1, 1_709_248_500_123_456), (42, 'INV-002', 1, None)]
         assert connection.execute('SELECT * FROM receipts ORDER BY reference').fetchall() == [
             ('PAY-001', 17, 'unspecified'), ('PAY-002', 42, 'import')]
+
+        # Each invalid attempt targets a paid invoice with no existing payout.
+        for payload in ('{"gross":"19.905","fee":"0"}', '{"gross":"19.90","fee":"0.001"}',
+                        '{"gross":"10000000000.00","fee":"0"}'):
+            rejected = subprocess.run([*payout, 'INV-001', payload], capture_output=True)
+            assert rejected.returncode == 1 and not rejected.stdout and b'decimal(12,2)' in rejected.stderr
+        assert connection.execute('SELECT count(*) FROM payouts').fetchone() == (0,)
+        assert subprocess.check_output([*payout, 'INV-001', amounts]) == b'Gross: 19.90, fee: 0.31, net: 19.59\n'
+        maximum = '{"gross":"9999999999.99","fee":"0"}'
+        assert subprocess.check_output([*payout, 'INV-002', maximum]) == (
+            b'Gross: 9999999999.99, fee: 0.00, net: 9999999999.99\n')
+        duplicate = subprocess.run([*payout, 'INV-001', maximum], capture_output=True)
+        assert duplicate.returncode == 1 and not duplicate.stdout
+        assert connection.execute('SELECT invoice_id, gross, fee FROM payouts ORDER BY invoice_id').fetchall() == [
+            (17, 1990, 31), (42, 999_999_999_999, 0)]
 
         connection.execute("INSERT INTO receipts (reference, invoice_id) VALUES ('PAY-003', 17), ('PAY-000', 17)")
         ordered = subprocess.run(report, capture_output=True, check=True)
