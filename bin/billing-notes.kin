@@ -1,0 +1,40 @@
+use Kin\Cli\ExitStatus;
+use Kin\Database\Query;
+use Kin\Database\Sqlite;
+use Kin\IO\Stderr;
+
+#[Row] #[Record] final class InvoiceSummary
+{
+    public String $number;
+    public String $customer;
+    public ?String $note;
+}
+
+#[Effects(Effect::SqliteRead, Effect::Stdout, Effect::Stderr)]
+?String $after = null;
+while (true) {
+    $result = Sqlite::page<InvoiceSummary>('billing', Query::table('invoice_lines')
+        ->lookup('invoice_headers', 'invoice_lines.invoice_number', 'invoice_headers.number')
+        ->leftJoin('invoice_notes', 'invoice_headers.number', 'invoice_notes.invoice_number')
+        ->onValue('invoice_notes.kind', 'billing')
+        ->distinct()->orderBy('invoice_headers.number')
+        ->select(number: 'invoice_headers.number', customer: 'invoice_headers.customer', note: 'invoice_notes.body'),
+        size: 2, after: $after);
+    ($invoices, $next, $failed) = match ($result) {
+        Ok($page) => ($page->items, $page->next, false),
+        Err($failure) => ([], null, true),
+    };
+    if ($failed) {
+        Stderr::write("Could not read billing notes.\n");
+        return ExitStatus::Failure;
+    }
+    if ($invoices->isEmpty()) { echo "No matching invoices.\n"; }
+    foreach ($invoices as $invoice) {
+        $note = $invoice->note ?? 'No billing note';
+        echo "{$invoice->number}: {$invoice->customer}: {$note}\n";
+    }
+    if ($next == null) { break; }
+    $after = $next;
+    echo "\n";
+}
+return ExitStatus::Success;

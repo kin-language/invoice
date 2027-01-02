@@ -763,6 +763,7 @@ By default, `StringPage<Product>` supplies a `?String` position for the next pag
 ```sh
 kin build bin/import-sqlite.kin
 kin build bin/customer-lines.kin
+kin build bin/billing-notes.kin
 kin build bin/discount-report.kin
 python3 tests/sqlite.py
 ```
@@ -792,6 +793,19 @@ INV-001: Acorn: Pen
 ```
 
 Each matching line counts toward the 1,000-row limit. The importer and discount report still include lines without headers. Run `kin permissions bin/customer-lines.kin` to inspect the `lookup` and its columns.
+
+### Page through invoices with optional billing notes
+
+Run `./build/billing-notes --allow-sqlite-read=billing=PATH`. The [report](bin/billing-notes.kin) uses the same indexed lookup, then `distinct()` collapses repeated lines into one row per invoice. The required header number serves as the cursor for pages of two invoices.
+
+The `leftJoin` uses `onValue('invoice_notes.kind', 'billing')` to match at most one [note per invoice and kind](database/migrations/billing/0003_create_invoice_notes.kin). The body is a `?String`, so a shipping-only invoice and an invoice without notes both stay visible. After the fixture adds the two missing headers, the report prints:
+
+```text
+INV-001: Acorn: Net 30
+INV-002: Birch: No billing note
+
+INV-003: Cedar: No billing note
+```
 
 ### Compare discounts across invoices
 

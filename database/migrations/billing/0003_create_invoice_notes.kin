@@ -1,0 +1,10 @@
+use Kin\Database\Schema;
+
+return [
+    Schema::create('invoice_notes', [
+        Schema::foreignStringId('invoice_number', 'invoice_headers', 'number'),
+        Schema::text('kind'),
+        Schema::text('body'),
+    ]),
+    Schema::unique('invoice_notes', 'notes_by_invoice_kind', ['invoice_number', 'kind']),
+];

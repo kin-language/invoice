@@ -18,16 +18,18 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
     plan = subprocess.check_output([*migrate, 'plan', 'billing'])
     assert b'CREATE TABLE' in plan and b'CREATE INDEX' in plan
     pending = subprocess.check_output(status)
-    assert pending == b'pending 1 create_invoice_lines\npending 2 create_invoice_headers\n'
+    assert pending == b'pending 1 create_invoice_lines\npending 2 create_invoice_headers\npending 3 create_invoice_notes\n'
     applied = subprocess.check_output(apply)
-    assert applied == b'applied 1 create_invoice_lines\napplied 2 create_invoice_headers\n'
+    assert applied == b'applied 1 create_invoice_lines\napplied 2 create_invoice_headers\napplied 3 create_invoice_notes\n'
     assert subprocess.check_output(status) == applied
 
     db = Path(directory) / 'snapshot.db'
     grant = f'--allow-sqlite-read=billing={db}'
     with closing(sqlite3.connect(source)) as connection, closing(sqlite3.connect(db)) as snapshot:
         connection.executescript('''
+            PRAGMA foreign_keys=ON;
             INSERT INTO invoice_headers VALUES ('INV-001', 'Acorn'), ('inv-003', 'Elm');
+            INSERT INTO invoice_notes VALUES ('INV-001', 'billing', 'Net 30'), ('INV-001', 'shipping', 'Pickup');
             INSERT INTO invoice_lines VALUES
                 ('INV-001', 'Pen', 245, 2, 25),
                 ('INV-003', 'Folder', 450, 1, 50),
@@ -44,6 +46,8 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
     assert result.stdout == b'Recorded line discounts: 25 cents\nImported total: 585 cents\n' and not result.stderr
     customers = ['./build/customer-lines', grant]
     assert subprocess.check_output(customers) == b'INV-001: Acorn: Eraser\nINV-001: Acorn: Pen\n'
+    notes = ['./build/billing-notes', grant]
+    assert subprocess.check_output(notes, timeout=10) == b'INV-001: Acorn: Net 30\n'
     report = ['./build/discount-report', grant]
     grouped = subprocess.run(report, capture_output=True, check=True)
     assert grouped.stdout == (
@@ -67,7 +71,16 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
     assert denied.returncode == 2 and not denied.stdout
     db.chmod(0o600)
     with closing(sqlite3.connect(db, isolation_level=None)) as connection:
+        connection.executescript('''
+            PRAGMA foreign_keys=ON;
+            INSERT INTO invoice_headers VALUES ('INV-002', 'Birch'), ('INV-003', 'Cedar');
+            INSERT INTO invoice_notes VALUES ('INV-002', 'shipping', 'Express');
+        ''')
+        assert subprocess.check_output(notes, timeout=10) == (
+            b'INV-001: Acorn: Net 30\nINV-002: Birch: No billing note\n\nINV-003: Cedar: No billing note\n')
+        connection.execute('DELETE FROM invoice_notes')
         connection.execute('DELETE FROM invoice_headers')
+        assert subprocess.check_output(notes, timeout=10) == b'No matching invoices.\n'
         assert subprocess.check_output(customers) == b'No matching lines.\n'
         connection.execute("UPDATE invoice_lines SET discount_cents = 0 WHERE name = 'Pen'")
         zero = subprocess.run(command + [grant], capture_output=True, check=True)
