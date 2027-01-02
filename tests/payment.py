@@ -30,6 +30,8 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
     timed = [*command, '--', '--paid-at', '2024-03-01T00:15:00.123456+01:00']
     live = f'--allow-sqlite-live-read=payments={db}'
     scope = '--allow-sqlite-read-scope=payments'
+    payouts = ['./build/payout-report', live, scope, '--']
+    assert subprocess.check_output(payouts) == b'No payouts.\n'
     outstanding = ['./build/outstanding', live]
     report = ['./build/payment-report', live, scope]
     deliveries = ['./build/deliveries', live, scope]
@@ -233,6 +235,19 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         assert subprocess.check_output([*pages, 'due']) == b'No due dates.\n'
         connection.executemany('INSERT INTO invoices (id, number, paid, paid_at) VALUES (?, ?, 1, ?)', [
             (501, 'A', 0), (500, 'B', 0), (502, 'C', -1), (503, 'D', None), (504, 'E', None), (505, 'F', None)])
+        subprocess.check_output([*payout, 'A', '{"gross":"0.35","fee":"0.31"}'])
+        summary = (b'Gross: 10000000020.24, fees: 0.62, net: 10000000019.62, '
+                   b'range: 0.35 to 9999999999.99\n')
+        free = b'Fee 0.00: payouts: 1, gross: 9999999999.99, range: 9999999999.99 to 9999999999.99\n'
+        charged = b'Fee 0.31: payouts: 2, gross: 20.25, range: 0.35 to 19.90\n'
+        assert subprocess.check_output([*payouts, '20.250']) == summary + free + charged
+        assert subprocess.check_output([*payouts, '20.26']) == summary + free
+        assert subprocess.check_output([*payouts, '10000000000']) == summary + b'No matching fee groups.\n'
+        for threshold in ('20.251', '92233720368547758.08'):
+            invalid = subprocess.run([*payouts, threshold], capture_output=True)
+            assert invalid.returncode == 1 and not invalid.stdout
+            assert invalid.stderr == b'Minimum must fit signed 64-bit cents exactly.\n'
+
         paid_token = check_pages([*pages, 'paid'], [
             'INV-001: 2024-02-29T23:15:00.123456Z', 'A: 1970-01-01T00:00:00Z',
             'B: 1970-01-01T00:00:00Z', 'C: 1969-12-31T23:59:59.999999Z',

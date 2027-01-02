@@ -1,0 +1,60 @@
+use Kin\Cli\Args;
+use Kin\Cli\ExitStatus;
+use Kin\Database\Query;
+use Kin\Database\ReadTransactionFailure;
+use Kin\Database\Sqlite;
+use Kin\Database\SqliteFailure;
+use Kin\IO\Stderr;
+
+#[Row] #[Record] final class FeeGroup
+{
+    public Decimal $fee;
+    public Int $payouts;
+    public ?Decimal $gross;
+    public ?Decimal $smallest;
+    public ?Decimal $largest;
+}
+
+#[Effects(Effect::Args, Effect::SqliteLiveRead, Effect::SqliteReadScope, Effect::Stdout, Effect::Stderr)]
+$args = Args::all();
+?Decimal $minimum = match (Decimal::tryParse($args[0] ?? '0')) { Ok($n) => $n, Err($e) => null };
+if ($args->count() > 1 || $minimum == null || $minimum < 0d) {
+    Stderr::write("Expected an optional nonnegative minimum group gross.\n");
+    return ExitStatus::Usage;
+}
+$result = Sqlite::readTransaction<String, String>('payments', fn ($tx) {
+    $gross = $tx->scalar(Query::table('payouts')->sum<Decimal>('gross'))?;
+    $fees = $tx->scalar(Query::table('payouts')->sum<Decimal>('fee'))?;
+    $smallest = $tx->scalar(Query::table('payouts')->min<Decimal>('gross'))?;
+    $largest = $tx->scalar(Query::table('payouts')->max<Decimal>('gross'))?;
+    $groups = $tx->all<FeeGroup>(Query::table('payouts')
+        ->groupBy(fee: 'fee')
+        ->select(payouts: Query::count(), gross: Query::sum<Decimal>('gross'),
+            smallest: Query::min<Decimal>('gross'), largest: Query::max<Decimal>('gross'))
+        ->having('gross', '>=', $minimum)
+        ->orderBy('fee'), maxRows: 100)?;
+    if ($gross == null || $fees == null) { return Ok("No payouts.\n"); }
+    $summary = 'Gross: ' . $gross->toString() . ', fees: ' . $fees->toString()
+        . ', net: ' . ($gross - $fees)->toString() . ', range: '
+        . ($smallest?->toString() ?? '-') . ' to ' . ($largest?->toString() ?? '-') . "\n";
+    if ($groups->isEmpty()) { return Ok($summary . "No matching fee groups.\n"); }
+    return Ok($summary . $groups->map(fn ($g) => 'Fee ' . $g->fee->toString()
+        . ": payouts: {$g->payouts}, gross: " . ($g->gross?->toString() ?? '-')
+        . ', range: ' . ($g->smallest?->toString() ?? '-') . ' to ' . ($g->largest?->toString() ?? '-')
+        . "\n")->join(''));
+});
+($ok, $message) = match ($result) {
+    Ok($report) => (true, $report),
+    Err(ReadTransactionFailure::Read($reason)) => (false, match ($reason) {
+        SqliteFailure::Query => "Minimum must fit signed 64-bit cents exactly.\n",
+        SqliteFailure::Overflow => "Payout total overflowed.\n",
+        SqliteFailure::TooManyRows => "More than 100 matching fee groups.\n",
+        SqliteFailure::Decode => "Invalid payout data.\n",
+        SqliteFailure::TooLarge => "Payout report too large.\n",
+        SqliteFailure::Io => "Could not read payouts.\n",
+    }),
+    Err($failure) => (false, "Could not run payout report.\n"),
+};
+if (!$ok) { Stderr::write($message); return ExitStatus::Failure; }
+echo $message;
+return ExitStatus::Success;

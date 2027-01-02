@@ -916,6 +916,7 @@ The [sixth migration](database/migrations/payments/0006_add_payment_time.kin) ad
 ```sh
 kin build bin/record-payment.kin
 kin build bin/record-payout.kin
+kin build bin/payout-report.kin
 kin build bin/create-pickup.kin
 kin build bin/outstanding.kin
 kin build bin/invoice-pages.kin
@@ -946,6 +947,16 @@ On a migrated demo database with a paid `INV-001`, pass the processor’s gross 
 The [payout command](bin/record-payout.kin) reads both amounts back in the same transaction, verifies them and prints `Gross: 19.90, fee: 0.31, net: 19.59` after commit. It records one payout per paid invoice. The gross must be positive and the fee must be between zero and the gross.
 
 The [eighth migration](database/migrations/payments/0008_create_payouts.kin) uses `Schema::decimal` with precision 12 and scale 2. SQLite stores 1,990 and 31 integer cents. Kin adds or removes trailing zeros exactly, rejects fractional cents such as `19.905`, and refuses values above `9999999999.99`. The invoice calculator still works in integer cents.
+
+## Compare payouts by processor fee
+
+```sh
+./build/payout-report --allow-sqlite-live-read=payments=PATH --allow-sqlite-read-scope=payments -- 20.25
+```
+
+The [report](bin/payout-report.kin) reads overall gross, fees, net and the smallest and largest gross payouts in one read transaction. It then lists up to 100 fee groups from the same snapshot. Omit the minimum to see all groups. The minimum filters only the groups, so the overall figures stay the same.
+
+For example, two payouts of `19.90` and `0.35` with the same `0.31` fee qualify together at `20.25`. At `20.26` the group disappears. Both the scalar and grouped queries use `sum<Decimal>`, `min<Decimal>` and `max<Decimal>`. A total can exceed the precision of one payout. The `having` threshold must fit signed 64-bit cents exactly: `20.250` works and `20.251` fails without rounding.
 
 ## Check billing and shipping destinations together
 
