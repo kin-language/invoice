@@ -28,5 +28,10 @@ check({'items': [{'name': 'Pen', 'unitCents': '245'}, {'quantity': -1}], 'shippi
     'Missing field at /shipping/unitCents'
 ))
 check({'items': [{}], 'extra': True}, error='Unknown field at /extra')
+check({'items': [dict(line, quantity=-1), dict(line, unitCents=False), dict(line, discountCents=-1)]}, error=(
+    'Json::Range at /items/0/quantity\n'
+    'Wrong type at /items/1/unitCents\n'
+    'Json::Range at /items/2/discountCents'
+))
 check({'items': [False] * 16}, error='\n'.join(f'Wrong type at /items/{i}' for i in range(16)))
 check({'items': [False] * 17}, error='Invoice JSON exceeds validation limits.')

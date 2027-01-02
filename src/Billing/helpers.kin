@@ -72,7 +72,7 @@ function row(String $label, Int $cents): String
 #[Pure]
 function previewInvoice(String $text, String $format): Result<String, List<JsonFailure>>
 {
-    $invoice = Json::validate<Invoice>($text)?;
+    $invoice = Json::validateRows<Invoice>($text)?;
     if ($format == 'cents') {
         $total = $invoice->total();
         return Ok("{$total}\n");

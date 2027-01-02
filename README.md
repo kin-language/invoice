@@ -155,7 +155,7 @@ Rebuild the listener after editing a template. The binary embeds the templates. 
 invoice_write --json '{"items":[{"name":"Pen","unitCents":245,"quantity":2}],"discountCents":25}' "$base/invoice" -o build/invoice.html
 ```
 
-Both POST routes read invoice fields only from the body with `$request->validateJson<Invoice>()`. Query parameters cannot supply or override them. Send `Content-Type: application/json` with an optional UTF-8 charset. After CSRF validation, missing or unsupported media types, including forms and `+json` types, return 415 for a nonempty body. Bodies over 1 MiB return 413.
+Both POST routes read invoice fields only from the body with `$request->validateJsonRows<Invoice>()`. Query parameters cannot supply or override them. Send `Content-Type: application/json` with an optional UTF-8 charset. After CSRF validation, missing or unsupported media types, including forms and `+json` types, return 415 for a nonempty body. Bodies over 1 MiB return 413.
 
 Invalid invoices return 400 with a JSON array of issues. For example, `{"items":[{"name":"Pen","unitCents":false},{"name":"Book"}]}` gives `["type:/items/0/unitCents","missing:/items/1/unitCents"]`. More than 16 issues return `["limit"]`.
 
@@ -385,7 +385,7 @@ The importer reads one UTF-8 JSON invoice up to 1 MiB. On success it prints the 
 
 JSON invoices accept 0 to 4,096 items plus optional shipping. Each line, including shipping, allows up to 255 Unicode code points in its name and a quantity from 0 to 1,000,000. Unit prices and all discounts range from 0 to 999,999,999 cents. Even the largest invoice fits in a signed 64-bit total. Kin checks these bounds when decoding and encoding JSON, including on the HTTPS routes. The importer reports the failed rule and field, for example `Json::Range at /items/0/quantity`.
 
-`Json::validate<Invoice>()` reports multiple issues in one pass. Try two invalid lines:
+`Json::validateRows<Invoice>()` checks each item independently. A wrong price type in one line doesn't prevent a quantity check in another. The importer calculates a total only if the whole invoice passes. Try two invalid lines:
 
 ```sh
 printf '%s\n' '{"items":[{"name":"Pen","unitCents":"245"},{"name":"Book","quantity":-1}]}' | ./build/import --allow-stdin

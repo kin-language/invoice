@@ -238,7 +238,7 @@ function respond(Request $request, RouteMatch<Action> $hit, Int $defaultPayers):
             Ok($query) => splitCalculator($request, $query, $defaultPayers),
         };
     }
-    return match ($request->validateJson<Invoice>()) {
+    return match ($request->validateJsonRows<Invoice>()) {
         Err($errors) => invoiceErrors($errors),
         Ok($invoice) => match ($hit->action == Action::Total) {
             true => invoiceTotal($invoice),
