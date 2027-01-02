@@ -24,6 +24,7 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
                     f'--allow-sqlite-migrate=catalog={db}'], check=True)
     quote = ['./build/catalog-quote', f'--allow-sqlite-live-read=catalog={db}']
     skus = ['./build/quote-skus', quote[1], '--']
+    quoted_prices = ['./build/quote-prices', quote[1], '--']
     review = ['./build/quote-review', quote[1]]
     catalog = ['./build/catalog', f'--allow-sqlite-live-read=catalog={db}']
     usage = ['./build/catalog-usage', catalog[1], '--allow-sqlite-read-scope=catalog']
@@ -81,6 +82,10 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
             b'PEN: 500 cents\nBOOK: 1299 cents\npen: 30 cents\nPEN: 250 cents\nQ-001: 2079 cents\n')
         assert subprocess.check_output(skus) == b'No matching products.\n'
         assert subprocess.check_output([*skus, 'Q-001', 'Q-001']) == b'BOOK\nPEN\npen\n'
+        assert subprocess.check_output(quoted_prices, timeout=10) == b'No matching products.\n'
+        # The repeated PEN ends page one. Its duplicate must not hide the next distinct SKU.
+        assert subprocess.check_output([*quoted_prices, 'Q-001', 'Q-002'], text=True, timeout=10) == (
+            f'BOOK: 1299 cents\nPEN: 250 cents\n\n{boundary}: 1 cents\npen: 10 cents\n')
 
         # BOOK meets two promotions. Its low minimum cannot qualify either PEN line.
         connection.execute("INSERT INTO promotions VALUES (1, 'BULK'), (2, 'READ')")
@@ -176,6 +181,8 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         # Two visible products plus 998 lines fill the scope. BOOK is lookahead only.
         connection.executemany(line, [('Q-013', '01', 4), ('Q-014', '1', 5)] * 299)
         assert subprocess.check_output([*skus, 'Q-010', 'Q-011', 'Q-013', 'Q-014']) == b'01\n1\n'
+        assert subprocess.check_output([*quoted_prices, 'Q-010', 'Q-011', 'Q-013', 'Q-014'], timeout=10) == (
+            b'01: 250 cents\n1: 250 cents\n')
         first = subprocess.check_output([*page, '--page'], text=True)
         assert first.count(' × ') == 998 and first.endswith('After: 1\n') and 'Q-012' not in first
         assert subprocess.check_output([*page, '--after', '1'], text=True) == (

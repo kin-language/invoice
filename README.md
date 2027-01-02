@@ -482,6 +482,7 @@ To build just this command, run `kin build bin/import-file.kin`. Replace `build/
 ```sh
 kin build bin/catalog-quote.kin
 kin build bin/quote-skus.kin
+kin build bin/quote-prices.kin
 kin build bin/quote-review.kin
 kin build bin/quote-coverage.kin
 kin build bin/catalog.kin
@@ -506,6 +507,16 @@ The fixture applies the [catalog migration](database/migrations/catalog/0001_cre
 ```
 
 [quote-skus](bin/quote-skus.kin) filters by up to 256 quote numbers with `whereIn`. With no numbers it prints `No matching products.` The row contains only `sku`, so `distinct()` lists each SKU once even when quantities differ across lines or quotes. `PEN` and `pen` stay separate. If more than 100 distinct SKUs match, the command fails without printing a partial list. The pricing command still counts every line.
+
+### Page through current prices for quoted products
+
+```sh
+./build/quote-prices --allow-sqlite-live-read=catalog=PATH -- Q-001 Q-002
+```
+
+[quote-prices](bin/quote-prices.kin) joins quote lines to products and prints two distinct products per page, with a blank line between pages. Pass up to 255 quote numbers. The next page uses the last visible `products.sku` as its cursor, leaving one SQL binding for that SKU.
+
+The query selects only the SKU and current unit price. A product can have different quantities on different lines, so including quantity would make the SKU ambiguous as a cursor. Repeated lines for `PEN` occupy one slot even at a page boundary. Each live page reads the latest committed prices.
 
 ### Review large quantities or high unit prices
 

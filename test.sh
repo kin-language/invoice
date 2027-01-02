@@ -16,6 +16,7 @@ diff -u expected.txt build/actual.txt
 
 "${KIN:-kin}" build bin/catalog-quote.kin
 "${KIN:-kin}" build bin/quote-skus.kin
+"${KIN:-kin}" build bin/quote-prices.kin
 "${KIN:-kin}" build bin/quote-review.kin
 "${KIN:-kin}" build bin/quote-coverage.kin
 "${KIN:-kin}" build bin/catalog.kin
