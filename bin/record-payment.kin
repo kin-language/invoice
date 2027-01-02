@@ -1,11 +1,13 @@
 use App\Billing\PaymentInvoice;
 use App\Billing\Receipt;
+use Kin\Cli\Args;
 use Kin\Cli\ExitStatus;
 use Kin\Database\Query;
 use Kin\Database\Sqlite;
 use Kin\Database\SqliteWriteFailure;
 use Kin\Database\TransactionFailure;
 use Kin\IO\Stderr;
+use Kin\Time\Instant;
 
 enum PaymentError { case NotOutstanding; case VerificationFailed; }
 
@@ -15,21 +17,30 @@ enum InvoiceRelation
     case Receipts;
 }
 
-#[Effects(Effect::SqliteWrite, Effect::SqliteTransactionRead, Effect::Stdout, Effect::Stderr)]
+#[Effects(Effect::Args, Effect::SqliteWrite, Effect::SqliteTransactionRead, Effect::Stdout, Effect::Stderr)]
+$args = Args::all();
+?Instant $paidAt = null;
+if (!$args->isEmpty()) {
+    $paidAt = match (Instant::parse($args[1] ?? '')) { Ok($time) => $time, Err($error) => null };
+    if ($args->count() != 2 || ($args[0] ?? '') != '--paid-at' || $paidAt == null) {
+        Stderr::write("Expected --paid-at TIMESTAMP with Z or a UTC offset.\n");
+        return ExitStatus::Usage;
+    }
+}
 $number = 'INV-001';
 $reference = 'PAY-001';
 $result = Sqlite::transaction<Int, PaymentError>(
     'payments',
     fn ($tx) {
         $changed = $tx->execute(
-            Query::table('invoices')->where('number', $number)->where('paid', 0)->update(paid: 1),
+            Query::table('invoices')->where('number', $number)->where('paid', 0)->update(paid: 1, paid_at: $paidAt),
         )?;
         if ($changed != 1) {
             return Err(TransactionFailure::Aborted(PaymentError::NotOutstanding));
         }
         $row = $tx->one<PaymentInvoice>(Query::table('invoices')->where('number', $number))?;
         ?PaymentInvoice $invoice = match ($row) { Some($state) => $state, None => null };
-        if ($invoice == null || !$invoice->isPaid()) {
+        if ($invoice == null || !$invoice->isPaid() || $invoice->paid_at != $paidAt) {
             return Err(TransactionFailure::Aborted(PaymentError::VerificationFailed));
         }
         // Even a handled insert failure forces the outer transaction to roll back.

@@ -1,14 +1,17 @@
 namespace App\Billing;
 
+use Kin\Time\Instant;
+
 #[Row]
 #[Record]
 final class PaymentInvoice
 {
     public Int $id;
     public Int $paid;
+    public ?Instant $paid_at;
 
     #[Validate]
-    private static function validate(Int $id, Int $paid): ?PaymentInvoiceError
+    private static function validate(Int $id, Int $paid, ?Instant $paid_at): ?PaymentInvoiceError
     {
         if ($paid != 0 && $paid != 1) { return PaymentInvoiceError::InvalidPaidFlag; }
         return null;

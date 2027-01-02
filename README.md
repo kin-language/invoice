@@ -904,7 +904,14 @@ The fixture supplies these four database grants alongside the HTTPS listener and
 
 [record-payment](bin/record-payment.kin) marks `INV-001` paid and inserts receipt `PAY-001` in one `Sqlite::transaction`. `InvoiceRelation::Receipts->create()` uses the `HasMany` relationship to fill `receipts.invoice_id` from the invoice ID. The [receipt row](src/Billing/Receipt.kin) supplies only the reference. The transaction shares one `maxChanges: 2` budget across both writes. The two reads see pending changes on the same connection and consume none of that budget.
 
-`$tx->one<PaymentInvoice>` reads the invoice ID and the updated `paid` flag. The [row](src/Billing/PaymentInvoice.kin) matches the migration’s `Int` column and rejects values other than 0 and 1. Before commit, `$tx->all<Receipt>` joins `receipts.invoice_id` to `invoices.id` and filters by the original invoice number. This checks that the receipt belongs to the requested invoice and that there is exactly one matching reference. Run the [disposable WAL fixture](tests/payment.py) from the project root:
+The [sixth migration](database/migrations/payments/0006_add_payment_time.kin) adds a nullable `paid_at` instant. Pass the processor's payment time with `Z` or a known offset. Omit `--paid-at` if the time is unknown. The command stores `NULL` in that case and never reads the system clock.
+
+```sh
+./build/record-payment --allow-sqlite-write=payments=PATH --allow-sqlite-transaction-read=payments \
+  -- --paid-at 2024-03-01T00:15:00.123456+01:00
+```
+
+`$tx->one<PaymentInvoice>` reads the invoice ID, updated `paid` flag and `paid_at` before commit. The [row](src/Billing/PaymentInvoice.kin) rejects flags other than 0 and 1. The command checks the timestamp against the supplied instant, then verifies that exactly one receipt matches the invoice and reference. The example above stores `2024-02-29T23:15:00.123456Z` as UTC Unix microseconds. A failed receipt insert rolls back both the flag and timestamp. Run the [disposable WAL fixture](tests/payment.py) from the project root:
 
 ```sh
 kin build bin/record-payment.kin

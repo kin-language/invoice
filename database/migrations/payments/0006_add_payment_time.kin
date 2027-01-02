@@ -1,0 +1,3 @@
+use Kin\Database\Schema;
+
+return [Schema::add('invoices', Schema::instant('paid_at', nullable: true))];

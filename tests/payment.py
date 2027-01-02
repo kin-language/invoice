@@ -9,6 +9,7 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
     writer = f'--allow-sqlite-write=payments={db}'
     reader = '--allow-sqlite-transaction-read=payments'
     command = ['./build/record-payment', writer, reader]
+    timed = [*command, '--', '--paid-at', '2024-03-01T00:15:00.123456+01:00']
     live = f'--allow-sqlite-live-read=payments={db}'
     scope = '--allow-sqlite-read-scope=payments'
     outstanding = ['./build/outstanding', live]
@@ -109,22 +110,24 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         denied = subprocess.run([outstanding[0], *grants], capture_output=True)
         assert denied.returncode == 2 and not denied.stdout
 
-    conflict = subprocess.run(command, capture_output=True)
+    invalid = subprocess.run([*command, '--', '--paid-at', '2024-03-01T00:15:00'], capture_output=True)
+    assert invalid.returncode == 2 and not invalid.stdout
+    conflict = subprocess.run(timed, capture_output=True)
     assert conflict.returncode == 1 and not conflict.stdout
     assert conflict.stderr == b'Receipt conflict. Payment rolled back.\n'
     with connect(db) as connection:
-        assert connection.execute('SELECT * FROM invoices ORDER BY number').fetchall() == [
-            (17, 'INV-001', 0), (42, 'INV-002', 1)]
+        assert connection.execute('SELECT id, number, paid, paid_at FROM invoices ORDER BY number').fetchall() == [
+            (17, 'INV-001', 0, None), (42, 'INV-002', 1, None)]
         assert connection.execute('SELECT * FROM receipts').fetchall() == [('PAY-001', 42, 'import')]
         connection.execute("UPDATE receipts SET reference = 'PAY-002' WHERE invoice_id = 42")
         connection.execute("INSERT INTO receipts (reference, invoice_id) VALUES ('PAY-OLD', 17)")
 
     # The new receipt would be the second for this invoice, exceeding maxRows: 1.
-    overflow = subprocess.run(command, capture_output=True)
+    overflow = subprocess.run(timed, capture_output=True)
     assert overflow.returncode == 1 and not overflow.stdout
     assert overflow.stderr == b'Could not read payment. Payment rolled back.\n'
     with connect(db) as connection:
-        assert connection.execute("SELECT paid FROM invoices WHERE number = 'INV-001'").fetchone() == (0,)
+        assert connection.execute("SELECT paid, paid_at FROM invoices WHERE number = 'INV-001'").fetchone() == (0, None)
         assert connection.execute('SELECT * FROM receipts ORDER BY reference').fetchall() == [
             ('PAY-002', 42, 'import'), ('PAY-OLD', 17, 'unspecified')]
         connection.executescript("DELETE FROM receipts WHERE reference = 'PAY-OLD';")
@@ -134,7 +137,7 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         denied = subprocess.run([command[0], *grants], capture_output=True)
         assert denied.returncode == 2 and not denied.stdout
 
-    success = subprocess.run(command, capture_output=True, check=True)
+    success = subprocess.run(timed, capture_output=True, check=True)
     assert success.stdout == b'Receipts recorded: 1\n' and not success.stderr
     print(success.stdout.decode(), end='')
     settled = subprocess.run(outstanding, capture_output=True, check=True)
@@ -146,8 +149,9 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
     assert repeat.returncode == 1 and not repeat.stdout
     assert repeat.stderr == b'Invoice is not outstanding.\n'
     with connect(db) as connection:
-        assert connection.execute('SELECT * FROM invoices ORDER BY number').fetchall() == [
-            (17, 'INV-001', 1), (42, 'INV-002', 1)]
+        # The processor offset puts this payment on February 29 at 23:15:00.123456 UTC.
+        assert connection.execute('SELECT id, number, paid, paid_at FROM invoices ORDER BY number').fetchall() == [
+            (17, 'INV-001', 1, 1_709_248_500_123_456), (42, 'INV-002', 1, None)]
         assert connection.execute('SELECT * FROM receipts ORDER BY reference').fetchall() == [
             ('PAY-001', 17, 'unspecified'), ('PAY-002', 42, 'import')]
 
