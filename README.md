@@ -944,6 +944,14 @@ Delivery 6 (invoice 42): bill to Office, ship to Office
 
 Two chained `with()` calls load billing and shipping independently in one snapshot. A null `shipping_id` means pickup, even when every delivery has a billing address. Run `kin permissions bin/deliveries.kin` to see the two paths. The [payment fixture](tests/payment.py) checks pickup, swapped and shared addresses, and rejection of a 101st delivery before any output.
 
+To see the latest delivery for each of up to 100 invoices, run:
+
+```sh
+./build/deliveries --allow-sqlite-live-read=payments=PATH --allow-sqlite-read-scope=payments -- --latest
+```
+
+`withScalar` selects the delivery ID and shipping address ID in one statement. Both queries match the invoice and take the row with the highest delivery ID. A missing delivery ID means `no delivery`. A delivery with a null shipping address means `pickup`, even if an earlier delivery shipped to an address. The fixture checks that delivery 103 stays a pickup after delivery 6 shipped to Office.
+
 To count deliveries billed to Office but not shipped there, run:
 
 ```sh

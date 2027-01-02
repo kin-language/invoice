@@ -14,12 +14,14 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
     outstanding = ['./build/outstanding', live]
     report = ['./build/payment-report', live, scope]
     deliveries = ['./build/deliveries', live, scope]
+    latest = [*deliveries, '--', '--latest']
     with connect(db) as connection:
         assert subprocess.check_output(deliveries) == b'No deliveries.\n'
         connection.execute("INSERT INTO addresses VALUES (1, 'Office'), (2, 'Depot')")
         connection.execute('INSERT INTO deliveries VALUES (4, 17, 1, NULL)')
         pickup = b'Delivery 4 (invoice 17): bill to Office, pickup\n'
         assert subprocess.check_output(deliveries) == pickup
+        assert subprocess.check_output(latest) == b'INV-001: delivery 4, pickup\nINV-002: no delivery\n'
         connection.execute('INSERT INTO deliveries VALUES (3, 42, 1, 2), (5, 17, 2, 1), (6, 42, 1, 1)')
         assert subprocess.check_output(deliveries) == (
             b'Delivery 3 (invoice 42): bill to Office, ship to Depot\n' + pickup +
@@ -38,6 +40,9 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         connection.executemany('INSERT INTO deliveries VALUES (?, 17, 1, 2)', [(i,) for i in range(7, 103)])
         assert len(subprocess.check_output(deliveries).splitlines()) == 100
         connection.execute('INSERT INTO deliveries VALUES (103, 42, 2, NULL)')
+        # The latest pickup must not inherit delivery 6's shipping address.
+        assert subprocess.check_output(latest) == (
+            b'INV-001: delivery 102, ship to address 2\nINV-002: delivery 103, pickup\n')
         failed = subprocess.run(deliveries, capture_output=True)
         assert failed.returncode == 1 and not failed.stdout and failed.stderr == b'Report exceeds 100 deliveries.\n'
         assert subprocess.check_output([*count, 'Office']) == b'Deliveries: 98\n'
@@ -147,6 +152,8 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         numbers = [f'INV-{n:03}' for n in range(199, 99, -1)]
         connection.executemany('INSERT INTO invoices (id, number, paid) VALUES (?, ?, 0)',
                                zip(range(-120, 380, 5), numbers))
+        excess = subprocess.run(latest, capture_output=True)
+        assert excess.returncode == 1 and not excess.stdout
         full = subprocess.run(outstanding, capture_output=True, check=True, text=True, timeout=10)
         assert full.stdout.splitlines() == numbers and not full.stderr
         connection.execute("INSERT INTO invoices (number, paid) VALUES ('INV-200', 0)")

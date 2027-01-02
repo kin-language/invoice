@@ -44,13 +44,43 @@ enum DeliveryRelation
     public Option<Address> $shipping;
 }
 
+#[Row] #[Record] final class LatestDelivery
+{
+    public String $number;
+    public ?Int $deliveryId;
+    public ?Int $shippingId;
+}
+
 #[Effects(Effect::Args, Effect::SqliteLiveRead, Effect::SqliteReadScope, Effect::Stdout, Effect::Stderr)]
 $args = Args::all();
+if ($args == ['--latest']) {
+    $result = Sqlite::liveAll<LatestDelivery>('payments', Query::table('invoices')->orderBy('id')
+        ->withScalar(
+            deliveryId: Query::table('deliveries')->whereColumn('invoice_id', 'invoices.id')
+                ->orderByDesc('id')->firstValue('id'),
+            shippingId: Query::table('deliveries')->whereColumn('invoice_id', 'invoices.id')
+                ->orderByDesc('id')->firstValue('shipping_id'),
+        ), maxRows: 100);
+    ?List<LatestDelivery> $invoices = match ($result) { Ok($rows) => $rows, Err($failure) => null };
+    if ($invoices == null) {
+        Stderr::write("Could not read latest deliveries (limit: 100 invoices).\n");
+        return ExitStatus::Failure;
+    }
+    if ($invoices->isEmpty()) { echo "No invoices.\n"; }
+    foreach ($invoices as $invoice) {
+        $destination = match ($invoice->shippingId) { null => 'pickup', Int $id => "ship to address {$id}" };
+        echo match ($invoice->deliveryId) {
+            null => "{$invoice->number}: no delivery\n",
+            Int $deliveryId => "{$invoice->number}: delivery {$deliveryId}, {$destination}\n",
+        };
+    }
+    return ExitStatus::Success;
+}
 if (!$args->isEmpty()) {
     $mode = $args[0] ?? '';
     $label = $args[1] ?? '';
     if ($args->count() != 2 || ($mode != '--billed-not-shipped' && $mode != '--ship-to') || $label->isEmpty()) {
-        Stderr::write("Expected --ship-to LABEL, --billed-not-shipped LABEL or no arguments.\n");
+        Stderr::write("Expected --latest, --ship-to LABEL, --billed-not-shipped LABEL or no arguments.\n");
         return ExitStatus::Usage;
     }
     if ($mode == '--ship-to') {
