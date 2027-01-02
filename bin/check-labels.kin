@@ -1,0 +1,30 @@
+use Kin\Cli\ExitStatus;
+use Kin\IO\Stderr;
+use Kin\IO\Stdin;
+use function App\Billing\invoiceDiagnostics;
+
+#[Json] #[Record] final class PriceLabel
+{
+    #[NotBlankAscii] #[MaxCodePoints(255)] public String $name;
+    #[Range(min: 0, max: 999999999)] public Int $unitCents;
+    #[NotBlankAscii] #[DefaultValue([])] public List<String> $details;
+}
+
+#[Json] #[Record] final class LabelBatch
+{
+    #[Count(min: 1, max: 4096)] public List<PriceLabel> $items;
+}
+
+#[Effects(Effect::Stdin, Effect::Stderr)]
+$message = match (Stdin::readText(maxBytes: 1048576)) {
+    Ok($text) => match (Json::validateRows<LabelBatch>($text)) {
+        Ok($batch) => '',
+        Err($errors) => invoiceDiagnostics($errors),
+    },
+    Err($failure) => "Expected UTF-8 label JSON up to 1 MiB.\n",
+};
+if (!$message->isEmpty()) {
+    Stderr::write($message);
+    return ExitStatus::Failure;
+}
+return ExitStatus::Success;

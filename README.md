@@ -411,6 +411,25 @@ The original `--allow-stdin -- cents` shorthand still works. Use either the shor
 
 Invalid input or a failed read produces a diagnostic on stderr, leaves stdout empty and exits with status 1. Without `--allow-stdin`, Kin exits with status 2 before reading input. Run `kin permissions bin/import.kin` to inspect its effects. The original `./build/invoice` demo needs no input or flag.
 
+### Check price labels before printing
+
+`check-labels` requires a nonblank name on each label. The invoice importer and HTTPS routes still accept blank names. Send 1 to 4,096 labels with `name`, `unitCents` and an optional list of `details`:
+
+```sh
+kin build bin/check-labels.kin
+printf '%s\n' '{"items":[{"name":"","unitCents":false,"details":["Blue"," \t"]}]}' | ./build/check-labels --allow-stdin
+```
+
+The checker reports all three issues on the same row to stderr and exits with status 1:
+
+```text
+Json::NotBlankAscii at /items/0/name
+Wrong type at /items/0/unitCents
+Json::NotBlankAscii at /items/0/details/1
+```
+
+`#[NotBlankAscii]` rejects empty strings and strings containing only ASCII whitespace. It checks each detail separately. A nonbreaking space counts as content. Valid input exits silently with status 0.
+
 ## Configure the output for a pipeline
 
 `import-env` reads the output format from `INVOICE_FORMAT` instead of command-line options. This example prints `465`:

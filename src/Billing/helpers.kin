@@ -91,19 +91,25 @@ function renderInvoice(String $text, String $format = 'preview'): (Bool, String)
 {
     return match (previewInvoice($text, $format)) {
         Ok($preview) => (true, $preview),
-        Err($errors) => (false, $errors->map(fn ($error) => match ($error) {
-            JsonFailure::WrongType($path) => "Wrong type at {$path}\n",
-            JsonFailure::MissingField($path) => "Missing field at {$path}\n",
-            JsonFailure::UnknownField($path) => "Unknown field at {$path}\n",
-            JsonFailure::DuplicateKey($path) => "Duplicate key at {$path}\n",
-            JsonFailure::Validation($path, $reason) => "{$reason} at {$path}\n",
-            JsonFailure::ResourceLimit => "Invoice JSON exceeds validation limits.\n",
-            JsonFailure::Syntax($at) => "Invalid invoice JSON.\n",
-            JsonFailure::NumberRange($path) => "Number out of range at {$path}\n",
-            JsonFailure::UnknownEnum($path) => "Unknown enum at {$path}\n",
-            JsonFailure::InvalidDecimal($path) => "Invalid decimal at {$path}\n",
-        })->join('')),
+        Err($errors) => (false, invoiceDiagnostics($errors)),
     };
+}
+
+#[Pure]
+function invoiceDiagnostics(List<JsonFailure> $errors): String
+{
+    return $errors->map(fn ($error) => match ($error) {
+        JsonFailure::WrongType($path) => "Wrong type at {$path}\n",
+        JsonFailure::MissingField($path) => "Missing field at {$path}\n",
+        JsonFailure::UnknownField($path) => "Unknown field at {$path}\n",
+        JsonFailure::DuplicateKey($path) => "Duplicate key at {$path}\n",
+        JsonFailure::Validation($path, $reason) => "{$reason} at {$path}\n",
+        JsonFailure::ResourceLimit => "Invoice JSON exceeds validation limits.\n",
+        JsonFailure::Syntax($at) => "Invalid invoice JSON.\n",
+        JsonFailure::NumberRange($path) => "Number out of range at {$path}\n",
+        JsonFailure::UnknownEnum($path) => "Unknown enum at {$path}\n",
+        JsonFailure::InvalidDecimal($path) => "Invalid decimal at {$path}\n",
+    })->join('');
 }
 
 function appendIfPresent<T: Immutable>(List<T> $items, Option<T> $candidate): List<T>

@@ -35,3 +35,21 @@ check({'items': [dict(line, quantity=-1), dict(line, unitCents=False), dict(line
 ))
 check({'items': [False] * 16}, error='\n'.join(f'Wrong type at /items/{i}' for i in range(16)))
 check({'items': [False] * 17}, error='Invoice JSON exceeds validation limits.')
+
+
+def check_labels(items, error=''):
+    result = subprocess.run(
+        ['./build/check-labels', '--allow-stdin'],
+        input=json.dumps({'items': items}), text=True, capture_output=True,
+    )
+    assert (result.returncode, result.stdout, result.stderr) == (1 if error else 0, '', error), result
+
+
+# Only printable labels require nonblank names.
+check({'items': [{'name': '', 'unitCents': 245}]}, 245)
+check_labels([{'name': '', 'unitCents': False, 'details': ['Blue', ' \t']}], error=(
+    'Json::NotBlankAscii at /items/0/name\n'
+    'Wrong type at /items/0/unitCents\n'
+    'Json::NotBlankAscii at /items/0/details/1\n'
+))
+check_labels([{'name': ' Pen ', 'unitCents': 245}, {'name': 'Book', 'unitCents': 0, 'details': ['\u00a0']}])
