@@ -1,0 +1,31 @@
+use Kin\Cli\ExitStatus;
+use Kin\Database\Query;
+use Kin\Database\ReadTransactionFailure;
+use Kin\Database\Sqlite;
+use Kin\IO\Stderr;
+
+#[Effects(Effect::SqliteLiveRead, Effect::SqliteReadScope, Effect::Stdout, Effect::Stderr)]
+$coverage = Sqlite::readTransaction<(Int, Int), String>('catalog', fn ($tx) {
+    $eligible = $tx->scalar(Query::table('quote_lines')->where('quote_number', 'Q-001')
+        ->whereExists(Query::table('promotion_products')
+            ->whereColumn('sku', 'quote_lines.sku')
+            ->whereColumn('minimum_quantity', '<=', 'quote_lines.quantity')
+            ->where('minimum_quantity', '>=', 1))->count())?;
+    $ineligible = $tx->scalar(Query::table('quote_lines')->where('quote_number', 'Q-001')
+        ->whereNotExists(Query::table('promotion_products')
+            ->whereColumn('sku', 'quote_lines.sku')
+            ->whereColumn('minimum_quantity', '<=', 'quote_lines.quantity')
+            ->where('minimum_quantity', '>=', 1))->count())?;
+    return Ok(($eligible, $ineligible));
+});
+(($yes, $no), $problem) = match ($coverage) {
+    Ok($counts) => ($counts, ''),
+    Err(ReadTransactionFailure::Busy) => ((0, 0), "Catalog database busy.\n"),
+    Err($failure) => ((0, 0), "Could not count quote lines.\n"),
+};
+if (!$problem->isEmpty()) {
+    Stderr::write($problem);
+    return ExitStatus::Failure;
+}
+echo "Q-001: eligible={$yes}, ineligible={$no}\n";
+return ExitStatus::Success;

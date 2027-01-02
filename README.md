@@ -481,6 +481,7 @@ To build just this command, run `kin build bin/import-file.kin`. Replace `build/
 
 ```sh
 kin build bin/catalog-quote.kin
+kin build bin/quote-coverage.kin
 kin build bin/catalog.kin
 kin build bin/catalog-usage.kin
 kin build bin/catalog-audit.kin
@@ -495,6 +496,18 @@ The fixture applies the [catalog migration](database/migrations/catalog/0001_cre
 `Schema::stringId('sku', maxBytes: 32)` requires 1 to 32 UTF-8 bytes. `Schema::foreignStringId('sku', 'products', 'sku')` inherits that limit.
 
 `join(QuoteLineRelation::Product)` follows the `#[BelongsTo]` relationship from `quote_lines.sku` to `products.sku`. Two lines for `PEN` share a price but keep their own quantities and positions. The command reads up to 1,000 lines in line ID order with one `--allow-sqlite-live-read=catalog=PATH` grant. Run `kin permissions bin/catalog-quote.kin` to see the relationship and both columns.
+
+### Which quote lines qualify for a promotion?
+
+[quote-coverage](bin/quote-coverage.kin) counts eligible and ineligible lines on `Q-001` in one read transaction. It does not change prices.
+
+```sh
+./build/quote-coverage --allow-sqlite-live-read=catalog=PATH --allow-sqlite-read-scope=catalog
+```
+
+`whereExists` requires one promotion entry to match the line’s SKU and have a positive minimum no greater than that line’s quantity. `whereNotExists` counts the remaining lines. The [SKU index](database/migrations/catalog/0004_create_promotions.kin) supports the equality check.
+
+In the fixture, `BOOK` qualifies twice but counts once. Its one-unit minimum cannot qualify `PEN`. Lowering the `PEN` minimum from three to two qualifies the two-pen line alone, changing the report from `eligible=1, ineligible=3` to `eligible=2, ineligible=2`.
 
 ## Manage one product in a promotion
 
