@@ -4,6 +4,23 @@ import tempfile
 from payment_fixture import connect, create_payments
 
 
+def check_pages(command, expected):
+    for direction in ('after', 'before'):
+        remaining = list(expected)
+        position = []
+        while remaining:
+            lines = subprocess.check_output([*command, direction, *position], text=True, timeout=5).splitlines()
+            window = slice(0, 2) if direction == 'after' else slice(-2, None)
+            assert lines[:2] == remaining[window], lines
+            del remaining[window]
+            if remaining:
+                assert len(lines) == 3 and lines[2].startswith(direction + ': '), lines
+                position = [lines[2].split(': ', 1)[1]]
+            else:
+                assert len(lines) <= 2, lines
+    return position[0]
+
+
 with tempfile.TemporaryDirectory(dir='build') as directory:
     db = create_payments(directory, 'PAY-001')
     writer = f'--allow-sqlite-write=payments={db}'
@@ -192,6 +209,25 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         excess = subprocess.run([*limit, 'cash'], capture_output=True)
         assert excess.returncode == 2 and not excess.stdout
         assert excess.stderr == b'Specify at most 254 receipt sources.\n'
+
+        pages = ['./build/invoice-pages', live, '--']
+        assert subprocess.check_output([*pages, 'due']) == b'No due dates.\n'
+        connection.executemany('INSERT INTO invoices (id, number, paid, paid_at) VALUES (?, ?, 1, ?)', [
+            (501, 'A', 0), (500, 'B', 0), (502, 'C', -1), (503, 'D', None), (504, 'E', None), (505, 'F', None)])
+        paid_token = check_pages([*pages, 'paid'], [
+            'INV-001: 2024-02-29T23:15:00.123456Z', 'A: 1970-01-01T00:00:00Z',
+            'B: 1970-01-01T00:00:00Z', 'C: 1969-12-31T23:59:59.999999Z',
+            'F: unknown', 'E: unknown', 'D: unknown', 'INV-002: unknown'])
+        # Paid invoice 17 has a deadline too. Only outstanding invoices should appear.
+        connection.executemany('INSERT INTO invoice_due_dates (id, invoice_id, due_on) VALUES (?, ?, ?)', [
+            (1, 17, 0), (8, -120, 19782), (4, -115, 19782), (6, -110, 19782),
+            (9, -105, 19781), (2, -100, 19783)])
+        due_token = check_pages([*pages, 'due'], [
+            'INV-196: 2024-02-28', 'INV-198: 2024-02-29', 'INV-197: 2024-02-29',
+            'INV-199: 2024-02-29', 'INV-195: 2024-03-01'])
+        for view, token in [('paid', due_token), ('due', paid_token), ('paid', ''), ('due', 'bad!')]:
+            invalid = subprocess.run([*pages, view, 'after', token], capture_output=True, timeout=5)
+            assert invalid.returncode == 2 and not invalid.stdout
 
         connection.execute("UPDATE invoices SET number = 'INV-999' WHERE id = 17")
         for request in (report, imported):

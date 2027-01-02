@@ -1,0 +1,12 @@
+use Kin\Database\Schema;
+
+return [
+    Schema::create('invoice_due_dates', [
+        Schema::id('id'),
+        Schema::foreignId('invoice_id', 'invoices', 'id'),
+        Schema::date('due_on'),
+    ]),
+    Schema::unique('invoice_due_dates', 'due_date_by_invoice', ['invoice_id']),
+    Schema::index('invoice_due_dates', 'due_dates_by_day', ['due_on', 'id']),
+    Schema::index('invoices', 'payments_by_time', ['paid', Schema::desc('paid_at'), Schema::desc('id')]),
+];

@@ -917,6 +917,7 @@ The [sixth migration](database/migrations/payments/0006_add_payment_time.kin) ad
 kin build bin/record-payment.kin
 kin build bin/create-pickup.kin
 kin build bin/outstanding.kin
+kin build bin/invoice-pages.kin
 kin build bin/payment-report.kin
 kin build bin/deliveries.kin
 python3 tests/payment.py
@@ -988,6 +989,23 @@ To export just the shipments going to Depot, run:
 ```
 
 `withWhereHas` filters deliveries by shipping label before applying the 100-match limit, then loads those addresses in the same snapshot. Pickups and missing addresses do not match. Each JSON line includes the address ID because labels can repeat. No matches produce no output. A 101st match fails the export before it prints anything.
+
+## Page through payments and due dates
+
+[invoice-pages](bin/invoice-pages.kin) prints two invoices at a time. Start with `paid` for the newest payments or `due` for the earliest unpaid deadlines. Add `before` to start at the other end. When the page prints `after:` or `before:`, pass that direction and the token to continue. The last page has no token.
+
+```sh
+./build/invoice-pages --allow-sqlite-live-read=payments=PATH -- paid
+./build/invoice-pages --allow-sqlite-live-read=payments=PATH -- paid after TOKEN
+./build/invoice-pages --allow-sqlite-live-read=payments=PATH -- due before
+./build/invoice-pages --allow-sqlite-live-read=payments=PATH -- due before TOKEN
+```
+
+`paid` sorts by `paid_at` descending, unknown times last, then by descending invoice ID. `CursorToken::decodeNullableInstant` restores a `Cursor<?Instant>` with microsecond precision. An unknown time and the Unix epoch are distinct positions.
+
+The [seventh migration](database/migrations/payments/0007_create_invoice_due_dates.kin) stores at most one deadline per invoice, leaving existing invoices unscheduled. `due` joins scheduled invoices, excludes paid ones and orders by date then deadline ID. `CursorToken::decodeDate` restores a `Cursor<Date>` even when several invoices fall due on the same day.
+
+Both views keep the same row order inside a backward page. Tokens are readable, unsigned positions and cannot be exchanged between views. Each live read reapplies the filter, so a payment or deadline change between calls can move an invoice across the cursor.
 
 ## List outstanding invoices without a writer grant
 

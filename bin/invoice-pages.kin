@@ -1,0 +1,100 @@
+use Kin\Cli\Args;
+use Kin\Cli\ExitStatus;
+use Kin\Database\Cursor;
+use Kin\Database\CursorToken;
+use Kin\Database\Nulls;
+use Kin\Database\Query;
+use Kin\Database\Sqlite;
+use Kin\IO\Stderr;
+use Kin\Time\Date;
+use Kin\Time\Instant;
+
+#[Row] #[Record] final class Payment
+{
+    public Int $id;
+    public String $number;
+    public ?Instant $paid_at;
+}
+
+#[Row] #[Record] final class Deadline
+{
+    public Int $id;
+    public String $number;
+    public Date $due_on;
+}
+
+#[Effects(Effect::Args, Effect::SqliteLiveRead, Effect::Stdout, Effect::Stderr)]
+$args = Args::all();
+$view = $args[0] ?? '';
+$direction = $args[1] ?? 'after';
+if (($view != 'paid' && $view != 'due') || ($direction != 'after' && $direction != 'before') || $args->count() > 3) {
+    Stderr::write("Usage: invoice-pages --allow-sqlite-live-read=payments=PATH -- paid|due [after|before [TOKEN]]\n");
+    return ExitStatus::Usage;
+}
+$backward = $direction == 'before';
+?String $more = '';
+if ($view == 'paid') {
+    ?Cursor<?Instant> $anchor = null;
+    if ($args->count() == 3) {
+        $anchor = match (CursorToken::decodeNullableInstant($args[2] ?? '')) { Ok($c) => $c, Err($e) => null };
+        if ($anchor == null) {
+            Stderr::write("Invalid payment cursor.\n");
+            return ExitStatus::Usage;
+        }
+    }
+    ($items, $cursor, $failed) = match ($backward) {
+        true => match (Sqlite::livePage<Payment>('payments', Query::table('invoices')->where('paid', 1)
+            ->orderByDesc('paid_at', nulls: Nulls::Last)->orderByDesc('id'), size: 2, before: $anchor)) {
+            Ok($page) => ($page->items, $page->previous, false), Err($e) => ([], null, true),
+        },
+        false => match (Sqlite::livePage<Payment>('payments', Query::table('invoices')->where('paid', 1)
+            ->orderByDesc('paid_at', nulls: Nulls::Last)->orderByDesc('id'), size: 2, after: $anchor)) {
+            Ok($page) => ($page->items, $page->next, false), Err($e) => ([], null, true),
+        },
+    };
+    if ($failed) { Stderr::write("Could not read payments.\n"); return ExitStatus::Failure; }
+    if ($items->isEmpty()) { echo "No payments.\n"; }
+    foreach ($items as $payment) {
+        $time = $payment->paid_at?->toIso() ?? 'unknown';
+        echo "{$payment->number}: {$time}\n";
+    }
+    if ($cursor != null) {
+        $more = match (CursorToken::encode($cursor)) { Ok($token) => $token, Err($e) => null };
+    }
+} else {
+    ?Cursor<Date> $anchor = null;
+    if ($args->count() == 3) {
+        $anchor = match (CursorToken::decodeDate($args[2] ?? '')) { Ok($c) => $c, Err($e) => null };
+        if ($anchor == null) {
+            Stderr::write("Invalid due-date cursor.\n");
+            return ExitStatus::Usage;
+        }
+    }
+    ($items, $cursor, $failed) = match ($backward) {
+        true => match (Sqlite::livePage<Deadline>('payments', Query::table('invoice_due_dates')
+            ->join('invoices', 'invoice_due_dates.invoice_id', 'invoices.id')->where('invoices.paid', 0)
+            ->distinct()->orderBy('invoice_due_dates.due_on')->orderBy('invoice_due_dates.id')
+            ->select(id: 'invoice_due_dates.id', number: 'invoices.number', due_on: 'invoice_due_dates.due_on'),
+            size: 2, before: $anchor)) {
+            Ok($page) => ($page->items, $page->previous, false), Err($e) => ([], null, true),
+        },
+        false => match (Sqlite::livePage<Deadline>('payments', Query::table('invoice_due_dates')
+            ->join('invoices', 'invoice_due_dates.invoice_id', 'invoices.id')->where('invoices.paid', 0)
+            ->distinct()->orderBy('invoice_due_dates.due_on')->orderBy('invoice_due_dates.id')
+            ->select(id: 'invoice_due_dates.id', number: 'invoices.number', due_on: 'invoice_due_dates.due_on'),
+            size: 2, after: $anchor)) {
+            Ok($page) => ($page->items, $page->next, false), Err($e) => ([], null, true),
+        },
+    };
+    if ($failed) { Stderr::write("Could not read due dates.\n"); return ExitStatus::Failure; }
+    if ($items->isEmpty()) { echo "No due dates.\n"; }
+    foreach ($items as $deadline) {
+        echo $deadline->number . ': ' . $deadline->due_on->toIso() . "\n";
+    }
+    if ($cursor != null) {
+        $more = match (CursorToken::encode($cursor)) { Ok($token) => $token, Err($e) => null };
+    }
+}
+if ($more == null) { Stderr::write("Could not encode cursor.\n"); return ExitStatus::Failure; }
+if (!$more->isEmpty()) { echo "{$direction}: {$more}\n"; }
+return ExitStatus::Success;
