@@ -270,6 +270,12 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         for targets in [[], [1], ['PEN'] * 101, [boundary + 'x', 1], [boundary + 'x'] * 101]:
             invalid = subprocess.run([*study, json.dumps(targets)], capture_output=True)
             assert invalid.returncode == 2 and not invalid.stdout
+        # A final non-string still wins over 99 oversized keys in either array.
+        mixed_keys = json.dumps([boundary + 'x'] * 99 + [None])
+        for args in ([mixed_keys], ['["PAD"]', '--toggle', '--expected-attached', mixed_keys]):
+            invalid = subprocess.run([*study, *args], capture_output=True)
+            assert invalid.returncode == 2 and not invalid.stdout
+            assert connection.execute(snapshot).fetchall() == sorted(original + [(2, 'PEN', 3)])
         for targets in [['PEN', 'PEN'], ['PAD', 'MISSING'], [''], [boundary + 'x']]:
             rejected = subprocess.run([*study, json.dumps(targets)], capture_output=True)
             assert rejected.returncode == 1 and not rejected.stdout
@@ -298,7 +304,7 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
             invalid = subprocess.run([*study, '["PAD"]', '--toggle', *suffix], capture_output=True)
             assert invalid.returncode == 2 and not invalid.stdout
         toggle = [*study, '["PEN","PAD"]', '--toggle', '--expected-attached']
-        for expected in ['[]', '["BOOK"]', '["PEN","PEN"]']:
+        for expected in ['[]', '["BOOK"]', '["PEN","PEN"]', json.dumps(['PEN'] * 101)]:
             rejected = subprocess.run([*toggle, expected], capture_output=True)
             assert rejected.returncode == 1 and not rejected.stdout
             assert connection.execute(snapshot).fetchall() == sorted(original + [(2, 'PEN', 3)])

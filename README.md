@@ -519,7 +519,7 @@ Both commands use `Json::validateEach<ProductMinimum>()` before writing. For exa
 
 Pass the selected SKUs and the subset you saw attached to the promotion. Use `--expected-attached '[]'` explicitly if none were attached.
 
-`sync-promotion` decodes both target and expected arrays with `Json::decode<List<String>>($text, maxBytes: 32)`. Each SKU must contain 1 to 32 decoded UTF-8 bytes. The command checks for empty strings separately. Invalid keys exit with status 1 before any write. Malformed arrays and target counts outside 1 to 100 exit with status 2.
+`sync-promotion` decodes the target array with `Json::decode<List<String>>($input, minCount: 1, maxCount: 100)`. The expected array can be empty and has no target-count restriction. The command decodes each array once, then uses `any()` to reject empty SKUs or keys longer than 32 UTF-8 bytes. Malformed arrays and invalid target counts exit with status 2, even if an earlier key was too long. Invalid keys alone exit with status 1 before any write.
 
 ```sh
 ./build/sync-promotion --allow-sqlite-write=catalog=PATH --allow-sqlite-transaction-read=catalog -- 2 '["PEN","PAD"]' --toggle --expected-attached '["PEN"]'
