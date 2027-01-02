@@ -481,6 +481,7 @@ To build just this command, run `kin build bin/import-file.kin`. Replace `build/
 
 ```sh
 kin build bin/catalog-quote.kin
+kin build bin/quote-review.kin
 kin build bin/quote-coverage.kin
 kin build bin/catalog.kin
 kin build bin/catalog-usage.kin
@@ -496,6 +497,10 @@ The fixture applies the [catalog migration](database/migrations/catalog/0001_cre
 `Schema::stringId('sku', maxBytes: 32)` requires 1 to 32 UTF-8 bytes. `Schema::foreignStringId('sku', 'products', 'sku')` inherits that limit.
 
 `join(QuoteLineRelation::Product)` follows the `#[BelongsTo]` relationship from `quote_lines.sku` to `products.sku`. Two lines for `PEN` share a price but keep their own quantities and positions. The command reads up to 1,000 lines in line ID order with one `--allow-sqlite-live-read=catalog=PATH` grant. Run `kin permissions bin/catalog-quote.kin` to see the relationship and both columns.
+
+### Review large quantities or high unit prices
+
+Run `./build/quote-review --allow-sqlite-live-read=catalog=PATH` to list up to 1,000 lines on `Q-001` with at least three units or a catalog price of at least 1,000 cents per unit. The [review query](bin/quote-review.kin) puts the quote number outside `whereAnyOf` so it applies to both branches. A line that meets both conditions appears once. The full quote total stays unchanged.
 
 ### Which quote lines qualify for a promotion?
 

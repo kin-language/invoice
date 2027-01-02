@@ -23,6 +23,7 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
     subprocess.run([os.environ.get('KIN') or 'kin', 'migrate', 'apply', 'catalog',
                     f'--allow-sqlite-migrate=catalog={db}'], check=True)
     quote = ['./build/catalog-quote', f'--allow-sqlite-live-read=catalog={db}']
+    review = ['./build/quote-review', quote[1]]
     catalog = ['./build/catalog', f'--allow-sqlite-live-read=catalog={db}']
     usage = ['./build/catalog-usage', catalog[1], '--allow-sqlite-read-scope=catalog']
     quote_coverage = ['./build/quote-coverage', *usage[1:]]
@@ -59,6 +60,13 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
 
         empty = subprocess.run(quote, capture_output=True)
         assert empty.returncode == 1 and not empty.stdout and empty.stderr == b'No lines for Q-001.\n'
+        connection.executemany(line, [('Q-002', 'BOOK', 1), ('Q-002', 'PEN', 3)])
+        assert subprocess.check_output(review) == b'No lines to review.\n'
+        connection.executemany(line, [('Q-001', 'PEN', 2), ('Q-001', 'PEN', 3),
+                                      ('Q-001', 'BOOK', 1), ('Q-001', 'BOOK', 3)])
+        assert subprocess.check_output(review, text=True) == (
+            'PEN: 3 × 245 cents\nBOOK: 1 × 1299 cents\nBOOK: 3 × 1299 cents\n')
+        connection.execute("DELETE FROM quote_lines WHERE sku IN ('PEN', 'BOOK')")
         connection.executemany(line, [('Q-001', 'PEN', 2), ('Q-001', 'BOOK', 1)])
         result = subprocess.check_output(quote)
         assert result == b'PEN: 490 cents\nBOOK: 1299 cents\nQ-001: 1789 cents\n'

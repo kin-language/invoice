@@ -1,0 +1,38 @@
+use Kin\Cli\ExitStatus;
+use Kin\Database\Query;
+use Kin\Database\Sqlite;
+use Kin\IO\Stderr;
+
+#[Row] #[Record] final class ReviewLine
+{
+    public String $sku;
+    public Int $quantity;
+    public Int $unitCents;
+}
+
+#[Effects(Effect::SqliteLiveRead, Effect::Stdout, Effect::Stderr)]
+?List<ReviewLine> $lines = match (Sqlite::liveAll<ReviewLine>(
+    'catalog',
+    Query::table('quote_lines')
+        ->join('products', 'quote_lines.sku', 'products.sku')
+        ->where('quote_lines.quote_number', 'Q-001')
+        ->whereAnyOf([
+            Query::where('quote_lines.quantity', '>=', 3),
+            Query::where('products.unit_cents', '>=', 1000),
+        ])
+        ->orderBy('quote_lines.id')
+        ->select(sku: 'products.sku', quantity: 'quote_lines.quantity', unitCents: 'products.unit_cents'),
+    maxRows: 1000,
+)) {
+    Ok($rows) => $rows,
+    Err($failure) => null,
+};
+if ($lines == null) {
+    Stderr::write("Could not review Q-001.\n");
+    return ExitStatus::Failure;
+}
+if ($lines->isEmpty()) { echo "No lines to review.\n"; }
+foreach ($lines as $line) {
+    echo "{$line->sku}: {$line->quantity} × {$line->unitCents} cents\n";
+}
+return ExitStatus::Success;
