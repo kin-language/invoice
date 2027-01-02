@@ -106,10 +106,25 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         assert subprocess.check_output(quote_coverage) == b'Q-001: eligible=1, ineligible=3\n'
         connection.execute("UPDATE promotion_products SET minimum_quantity = 2 WHERE sku = 'PEN'")
         assert subprocess.check_output(quote_coverage) == b'Q-001: eligible=2, ineligible=2\n'
+        # End page one at the same SKU with zero and then with a missing minimum.
+        page = [*minimums, '--', '--page']
+        connection.execute("UPDATE promotion_products SET minimum_quantity = 0 WHERE promotion_id = 2")
+        connection.execute("INSERT INTO promotion_products VALUES (2, 'PEN', 0)")
+        rows, _, zero = subprocess.check_output(page, text=True, timeout=10).partition('Next: ')
+        assert rows == 'BOOK: minimum 0\nPEN: minimum 0\n' and zero.strip()
+        assert subprocess.check_output([*page, zero.strip()], text=True, timeout=10) == (
+            f'pen: minimum 0\n{boundary}: not enrolled\n')
         connection.execute('DELETE FROM promotion_products')
         # A cursor with a null minimum must resume after PEN, not restart the report.
         assert subprocess.check_output(minimums, text=True, timeout=10) == (
             f'BOOK: not enrolled\nPEN: not enrolled\n\n{boundary}: not enrolled\npen: not enrolled\n')
+        rows, _, missing = subprocess.check_output(page, text=True, timeout=10).partition('Next: ')
+        assert rows == 'BOOK: not enrolled\nPEN: not enrolled\n' and missing.strip() != zero.strip()
+        assert subprocess.check_output([*page, missing.strip()], text=True, timeout=10) == (
+            f'{boundary}: not enrolled\npen: not enrolled\n')
+        for token in ['', 'bad!', 'MTpuOjI6NQ']:
+            invalid = subprocess.run([*page, token], capture_output=True, timeout=10)
+            assert invalid.returncode == 2 and not invalid.stdout and invalid.stderr == b'Invalid promotion cursor.\n'
         connection.execute('DELETE FROM promotions')
 
         # Split a price tie across pages. The max-length SKU anchors a forward page.

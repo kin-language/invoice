@@ -546,7 +546,14 @@ In the fixture, `BOOK` qualifies twice but counts once. Its one-unit minimum can
 
 Run `./build/promotion-minimums --allow-sqlite-live-read=catalog=PATH` to audit promotion `2`. The [report](bin/promotion-minimums.kin) shows stored minimums in ascending order, then products without a matching membership (`nulls: Nulls::Last`). In the fixture, `pen` has a stored minimum of zero, which fails the eligibility check. `PEN` belongs only to promotion `1`, so it prints `not enrolled`.
 
-The required SKU breaks ties on each two-product page. A null `StringIdCursor` starts the report. A `StringIdCursor<?Int>` containing a null minimum and a SKU continues through the unenrolled products after that SKU.
+The required SKU breaks ties on each two-product page. To read one page at a time, start with the first command and replace `TOKEN` in the second with the value after `Next:`. The last page omits `Next:`.
+
+```sh
+./build/promotion-minimums --allow-sqlite-live-read=catalog=PATH -- --page
+./build/promotion-minimums --allow-sqlite-live-read=catalog=PATH -- --page TOKEN
+```
+
+`CursorToken::encode` and `CursorToken::decodeNullableIntStringId` preserve both parts of the `StringIdCursor<?Int>`. A missing minimum still gives a position among unenrolled products, distinct from zero at the same SKU. Tokens are readable, unsigned positions. Each invocation applies the same promotion filter and requires its own catalog read grant.
 
 ## Manage one product in a promotion
 

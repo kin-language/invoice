@@ -1,4 +1,6 @@
+use Kin\Cli\Args;
 use Kin\Cli\ExitStatus;
+use Kin\Database\CursorToken;
 use Kin\Database\Nulls;
 use Kin\Database\Query;
 use Kin\Database\Sqlite;
@@ -11,8 +13,24 @@ use Kin\IO\Stderr;
     public ?Int $minimum;
 }
 
-#[Effects(Effect::SqliteLiveRead, Effect::Stdout, Effect::Stderr)]
+#[Effects(Effect::Args, Effect::SqliteLiveRead, Effect::Stdout, Effect::Stderr)]
+$args = Args::all();
+$single = ($args[0] ?? '') == '--page';
+if (!$args->isEmpty() && (!$single || $args->count() > 2)) {
+    Stderr::write("Usage: promotion-minimums --allow-sqlite-live-read=catalog=PATH [-- --page [TOKEN]]\n");
+    return ExitStatus::Usage;
+}
 ?StringIdCursor<?Int> $after = null;
+if ($args->count() == 2) {
+    $after = match (CursorToken::decodeNullableIntStringId($args[1] ?? '')) {
+        Ok($position) => $position,
+        Err($error) => null,
+    };
+    if ($after == null || $after->id->byteLength() > 32) {
+        Stderr::write("Invalid promotion cursor.\n");
+        return ExitStatus::Usage;
+    }
+}
 while (true) {
     $result = Sqlite::livePage<ProductMinimum>('catalog', Query::table('products')
         ->leftJoin('promotion_products', 'products.sku', 'promotion_products.sku')
@@ -37,6 +55,18 @@ while (true) {
         };
     }
     if ($next == null) { break; }
+    if ($single) {
+        ?String $token = match (CursorToken::encode($next)) {
+            Ok($encoded) => $encoded,
+            Err($error) => null,
+        };
+        if ($token == null) {
+            Stderr::write("Could not encode promotion cursor.\n");
+            return ExitStatus::Failure;
+        }
+        echo "Next: {$token}\n";
+        break;
+    }
     $after = $next;
     echo "\n";
 }
