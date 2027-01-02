@@ -411,6 +411,18 @@ The original `--allow-stdin -- cents` shorthand still works. Use either the shor
 
 Invalid input or a failed read produces a diagnostic on stderr, leaves stdout empty and exits with status 1. Without `--allow-stdin`, Kin exits with status 2 before reading input. Run `kin permissions bin/import.kin` to inspect its effects. The original `./build/invoice` demo needs no input or flag.
 
+### Find where Invoice reads JSON
+
+Use `--sites` to find the calls that read JSON without starting the HTTPS listener. This prints the file, one-based line and column, method and concrete type for each JSON read:
+
+```sh
+kin inputs --no-dev --sites bin/serve.kin | jq -r '
+  .[] | select(.kind == "json" or .kind == "request-json") |
+  "\(.file):\(.line):\(.column) \(.method)<\(.type)>"'
+```
+
+The two `request-json` calls in `bin/serve.kin` read `App\Billing\Invoice` and `PayerCount`. The `json` call in `src/Billing/helpers.kin` is the importer’s `Json::validateRows<App\Billing\Invoice>`. Kin checks autoloaded code even when a handler never runs it. Use `select(.kind == "request-json")` to see only request reads.
+
 ### Check price labels before printing
 
 `check-labels` requires a nonblank name on each label. The invoice importer and HTTPS routes still accept blank names. Send 1 to 4,096 labels with `name`, `unitCents` and an optional list of `details`:
