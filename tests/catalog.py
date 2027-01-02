@@ -245,6 +245,17 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         study = [*sync, '2']
         # The existing WELCOME membership uses exactly 32 decoded UTF-8 bytes.
         for escaped in (False, True):
+            selected = json.dumps([boundary], ensure_ascii=escaped)
+            guard = [*sync, '7', selected, '--toggle', '--expected-attached']
+            assert subprocess.check_output([*guard, selected]) == b'Attached: 0\nDetached: 1\n'
+            assert subprocess.check_output([*guard, '[]']) == b'Attached: 1\nDetached: 0\n'
+            for bad in ('', boundary + 'x'):
+                invalid = json.dumps([boundary, bad], ensure_ascii=escaped)
+                for args in ([*sync, '7', invalid], [*guard, invalid]):
+                    rejected = subprocess.run(args, capture_output=True)
+                    assert rejected.returncode == 1 and not rejected.stdout
+                    assert b'1 to 32 UTF-8 bytes' in rejected.stderr
+                    assert connection.execute(snapshot).fetchall() == sorted(original + [(2, 'PEN', 3)])
             payload = json.dumps([{'sku': boundary, 'minimum': 1}], ensure_ascii=escaped)
             assert subprocess.check_output([*sync, '7', payload, '--upsert-minimums']) == (
                 b'Attached: 0\nMatched: 1\nDetached: 0\n')
@@ -256,7 +267,7 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         for grant in sync[1:3]:
             denied = subprocess.run([sync[0], grant, '--', '2', '["PEN","BOOK"]'], capture_output=True)
             assert denied.returncode == 2 and not denied.stdout
-        for targets in [[], [1], ['PEN'] * 101]:
+        for targets in [[], [1], ['PEN'] * 101, [boundary + 'x', 1], [boundary + 'x'] * 101]:
             invalid = subprocess.run([*study, json.dumps(targets)], capture_output=True)
             assert invalid.returncode == 2 and not invalid.stdout
         for targets in [['PEN', 'PEN'], ['PAD', 'MISSING'], [''], [boundary + 'x']]:

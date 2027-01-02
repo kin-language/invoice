@@ -24,6 +24,24 @@ enum ProductError { case EmptySku; }
     }
 }
 
+#[Pure]
+function skuList(String $text): (List<String>, ExitStatus)
+{
+    return match (Json::decode<List<String>>($text, maxBytes: 32)) {
+        Ok($items) => ($items, match ($items->any(fn ($sku) => $sku->isEmpty())) {
+            true => ExitStatus::Failure,
+            false => ExitStatus::Success,
+        }),
+        // A byte failure can precede a malformed element or an excessive target count.
+        // Recover the shape only to preserve usage errors before rejecting the key.
+        Err(JsonFailure::Validation($path, $reason)) => match (Json::decode<List<String>>($text)) {
+            Ok($items) => ($items, ExitStatus::Failure),
+            Err($failure) => ([], ExitStatus::Usage),
+        },
+        Err($failure) => ([], ExitStatus::Usage),
+    };
+}
+
 #[Effects(Effect::Args, Effect::SqliteWrite, Effect::SqliteTransactionRead, Effect::Stdout, Effect::Stderr)]
 $args = Args::all();
 $id = match (Json::decode<Int>($args[0] ?? '0')) { Ok($value) => $value, Err($failure) => 0 };
@@ -62,25 +80,27 @@ foreach ($errors as $error) {
 }
 // Preserve the existing invalid-key exit status without attempting a write.
 if ($onlyEmptySkus && $id > 0) { return ExitStatus::Failure; }
-List<String> $skus = match ($individual) {
-    true => [],
-    false => match (Json::decode<List<String>>($input)) { Ok($items) => $items, Err($failure) => [] },
+($skus, $targetStatus) = match ($individual) {
+    false => skuList($input),
+    true => ([], ExitStatus::Success),
 };
 $addOnly = $args->count() == 3 && $mode == '--add-only';
 $toggle = $args->count() == 5 && $mode == '--toggle' && ($args[3] ?? '') == '--expected-attached';
 $minimum = match (Json::decode<Int>($args[3] ?? '0')) { Ok($value) => $value, Err($failure) => 0 };
 $shared = $args->count() == 4 && ($mode == '--upsert-minimum' || $mode == '--replace-minimum') &&
     $minimum >= 1 && $minimum <= 1000000;
-($expected, $valid) = match (Json::decode<List<String>>($args[4] ?? '[]')) {
-    Ok($items) => ($items, true),
-    Err($failure) => ([], false),
-};
+($expected, $expectedStatus) = skuList($args[4] ?? '[]');
 $count = $products->count() + $skus->count();
-if ((!$addOnly && !$toggle && !$shared && !$individual && $args->count() != 2) || !$valid || $id < 1 || $count < 1 || $count > 100) {
+if ((!$addOnly && !$toggle && !$shared && !$individual && $args->count() != 2) ||
+    $targetStatus == ExitStatus::Usage || $expectedStatus == ExitStatus::Usage || $id < 1 || $count < 1 || $count > 100) {
     Stderr::write("Expected PROMOTION_ID and a JSON array of 1 to 100 distinct SKUs.\n");
     Stderr::write("Optional: --add-only, --toggle --expected-attached JSON_ARRAY, --upsert-minimum N or --replace-minimum N.\n");
     Stderr::write("For {sku, minimum} records use --upsert-minimums or --replace-minimums. SKUs must be 1 to 32 UTF-8 bytes.\n");
     return ExitStatus::Usage;
+}
+if ($targetStatus == ExitStatus::Failure || $expectedStatus == ExitStatus::Failure) {
+    Stderr::write("SKUs must be 1 to 32 UTF-8 bytes.\n");
+    return ExitStatus::Failure;
 }
 $entries = $products->map(fn ($product) => ($product->sku, new Assignment($product->minimum)));
 $result = Sqlite::transaction<String, String>('catalog', fn ($tx) {
