@@ -21,26 +21,26 @@ use function App\Billing\row;
 
 #[Json] #[Record] final class CouponPatch
 {
-    #[Range(min: 1, max: 50)] public Option<Int> $quantity;
-    public Option<?String> $coupon;
+    #[DefaultValue(Option::none())] #[Range(min: 1, max: 50)] public Option<Int> $quantity;
+    #[DefaultValue(Option::none())] public Option<?String> $coupon;
 }
 
 #[Pure]
-function previewCoupon(Int $quantity, Option<?String> $coupon): ?Invoice
+function previewCoupon(CouponPatch $patch): ?Invoice
 {
-    $invoice = new Invoice(items: [new LineItem('Pen', 245, quantity: $quantity)], discountCents: 25);
+    $invoice = new Invoice(items: [new LineItem('Pen', 245, quantity: $patch->quantity ?? 2)], discountCents: 25);
     Map<String, Int> $discounts = ['WELCOME' => 125, 'MEMBER' => 200];
-    $code = $coupon ?? null;
+    $code = $patch->coupon ?? null;
     if ($code != null && !$discounts->has($code)) { return null; }
-    return $invoice->updateCoupon($coupon, $discounts);
+    return $invoice->updateCoupon($patch->coupon, $discounts);
 }
 
 #[Pure]
 function formPreview(Fields $fields): ?Invoice
 {
     return match ($fields->validate<ApplyCoupon | ClearCoupon>(by: 'action')) {
-        Ok(ApplyCoupon $apply) => previewCoupon(2, Option::some($apply->coupon)),
-        Ok(ClearCoupon $clear) => previewCoupon(2, Option::some(null)),
+        Ok(ApplyCoupon $apply) => previewCoupon(new CouponPatch(coupon: Option::some($apply->coupon))),
+        Ok(ClearCoupon $clear) => previewCoupon(new CouponPatch(coupon: Option::some(null))),
         Err($errors) => null,
     };
 }
@@ -55,7 +55,7 @@ if (!$args->isEmpty() && !$json) {
 ?Invoice $preview = match (Stdin::readText(maxBytes: 4096)) {
     Ok($body) => match ($json) {
         true => match (Json::decode<CouponPatch>($body)) {
-            Ok($patch) => previewCoupon($patch->quantity ?? 2, $patch->coupon),
+            Ok($patch) => previewCoupon($patch),
             Err($invalid) => null,
         },
         false => match (Query::parseForm($body)) {

@@ -10,7 +10,7 @@ use Kin\IO\Stderr;
 
 #[Json] #[Record] final class ProductMinimum
 {
-    public String $sku;
+    #[MaxBytes(32)] public String $sku;
     #[Range(min: 1, max: 1000000)] public Int $minimum;
 }
 
@@ -41,7 +41,7 @@ $count = $products->count() + $skus->count();
 if ((!$addOnly && !$toggle && !$shared && !$individual && $args->count() != 2) || !$valid || $id < 1 || $count < 1 || $count > 100) {
     Stderr::write("Expected PROMOTION_ID and a JSON array of 1 to 100 distinct SKUs.\n");
     Stderr::write("Optional: --add-only, --toggle --expected-attached JSON_ARRAY, --upsert-minimum N or --replace-minimum N.\n");
-    Stderr::write("For an array of {sku, minimum} records use --upsert-minimums or --replace-minimums.\n");
+    Stderr::write("For {sku, minimum} records use --upsert-minimums or --replace-minimums. SKUs must be 1 to 32 UTF-8 bytes.\n");
     return ExitStatus::Usage;
 }
 $entries = $products->map(fn ($product) => ($product->sku, new Assignment($product->minimum)));

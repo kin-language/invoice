@@ -338,6 +338,8 @@ printf '%s' '{"quantity":3,"coupon":"MEMBER"}' | ./build/coupon --allow-stdin --
 
 `Option<?String>` distinguishes an omitted coupon (keep the discount, 465 cents due) from `null` (clear it, 490 cents due) and a code (replace it, 535 cents due for three pens with `MEMBER`). `Option<Int>` lets you omit quantity to keep two pens. An explicit quantity must be an integer from 1 to 50. `null` is invalid.
 
+The form and JSON paths share `CouponPatch`. Both fields default to `Option::none()`, so the form can construct `new CouponPatch(coupon: Option::some(null))` to clear the discount without changing the quantity.
+
 ## Preview pickup or delivery
 
 The [checkout example](bin/checkout.kin) reads a URL-encoded form of up to 4,096 bytes. Send one to six lines, each with a SKU and a quantity from 1 to 50. The [catalog](src/Billing/PublicPrices.kin) sets prices for `PEN`, `BOOK`, `PAD` and `ERASER`. Checkout rejects unknown SKUs and submitted prices.
@@ -500,7 +502,7 @@ Supply 1 to 100 distinct SKUs and a minimum from 1 to 1000000. Replacement also 
 
 ## Set a different minimum for each SKU
 
-Use the plural flags with 1 to 100 JSON records. Each SKU must be distinct and each minimum must be an integer from 1 to 1000000.
+Use the plural flags with 1 to 100 JSON records. Each SKU must be distinct and each minimum must be an integer from 1 to 1000000. `#[MaxBytes(32)]` checks each decoded SKU before the transaction. `SKU-` followed by seven 🖊 characters takes exactly 32 UTF-8 bytes, whether the JSON uses literal characters or escapes. Adding one ASCII character exceeds both the JSON and SQLite limits. SQLite also rejects empty keys.
 
 ```sh
 ./build/sync-promotion --allow-sqlite-write=catalog=PATH --allow-sqlite-transaction-read=catalog -- 2 '[{"sku":"PEN","minimum":7},{"sku":"PAD","minimum":2}]' --upsert-minimums

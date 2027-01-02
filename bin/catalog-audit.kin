@@ -39,7 +39,7 @@ enum LineRelation
 
 #[Json] #[Record] final class AuditLine
 {
-    public String $sku;
+    #[MaxBytes(32)] public String $sku;
     public String $quote;
     public Int $lineId;
     public Int $grossCents;

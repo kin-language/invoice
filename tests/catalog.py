@@ -243,6 +243,16 @@ with tempfile.TemporaryDirectory(dir='build') as directory:
         assert subprocess.check_output(attach) == b'Memberships changed: 1\n'
         sync = ['./build/sync-promotion', change[1], '--allow-sqlite-transaction-read=catalog', '--']
         study = [*sync, '2']
+        # The existing WELCOME membership uses exactly 32 decoded UTF-8 bytes.
+        for escaped in (False, True):
+            payload = json.dumps([{'sku': boundary, 'minimum': 1}], ensure_ascii=escaped)
+            assert subprocess.check_output([*sync, '7', payload, '--upsert-minimums']) == (
+                b'Attached: 0\nMatched: 1\nDetached: 0\n')
+            oversized = json.dumps([{'sku': 'PEN', 'minimum': 4}, {'sku': boundary + 'x', 'minimum': 1}],
+                                   ensure_ascii=escaped)
+            invalid = subprocess.run([*sync, '7', oversized, '--replace-minimums'], capture_output=True)
+            assert invalid.returncode == 2 and not invalid.stdout and b'32 UTF-8 bytes' in invalid.stderr
+            assert connection.execute(snapshot).fetchall() == sorted(original + [(2, 'PEN', 3)])
         for grant in sync[1:3]:
             denied = subprocess.run([sync[0], grant, '--', '2', '["PEN","BOOK"]'], capture_output=True)
             assert denied.returncode == 2 and not denied.stdout
